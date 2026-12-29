@@ -199,52 +199,5 @@ export const VARIANTS = [
       lipThickness: 1.35
     },
     tuft: null
-  },
-  {
-    id: "classic-munch",
-    name: "Classic Munch",
-    badgeColor: "#7A5236",
-    warp: {
-      skullBulge: 0.32,
-      skullAsymmetry: 0.12,
-      cheekPuff: 0.28,
-      jawWiden: 0.36,
-      chinDrop: 0.11,
-      noseWiden: 0.20,
-      foreheadSquash: 0.06
-    },
-    fur: {
-      enabled: true,
-      rgb: [0.46, 0.31, 0.21],
-      strength: 0.80,
-      fiberStrength: 0.32,
-      fiberScale: 135.0
-    },
-    eyes: {
-      type: "doll",
-      leftScale: 1.28,
-      rightScale: 0.96,
-      irisColor: "#2D6FB0",
-      irisHighlight: "#7AC0F2",
-      droopLeft: 0.26,
-      droopRight: 0.34,
-      leftGazeBias: { x: -0.09, y: -0.03 },
-      rightGazeBias: { x: 0.11, y: 0.04 },
-      rimDarken: 0.42
-    },
-    mouth: {
-      layout: "crooked-munch",
-      widthScale: 1.40,
-      minOpenRatio: 0.32,
-      maxOpenRatio: 0.76,
-      upperTeethCount: 9,
-      lowerTeethCount: 8,
-      crookedness: 0.34,
-      toothYellowing: 0.42,
-      gumColor: "#A6535E",
-      lipColor: "#9E5C64",
-      lipThickness: 1.05
-    },
-    tuft: null
   }
 ];

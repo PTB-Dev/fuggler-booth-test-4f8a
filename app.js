@@ -1,13 +1,16 @@
 /**
- * Monster Booth (Fuggler-Style Face Filter)
- * Live iPhone Safari + Desktop camera AR filter powered by
- * MediaPipe Face Landmarker + WebGL mesh warp + procedural Fuggler features.
+ * Monster Booth (Fuggler-Style Photorealistic 3D AR Face Filter)
+ * Live iPhone Safari + Desktop camera AR filter powered by:
+ * - MediaPipe Face Landmarker (478 landmarks + blendshapes, up to 2 faces)
+ * - WebGL Gaussian Face Warp + Luminance-Preserving Plush Fur Shader
+ * - Three.js 3D PBR Overlay Renderer (lit 3D glass doll eyes, 3D buttons, 3D glasses,
+ *   3D curved human teeth & wet pink gums, dynamic scene lighting & subtle camera grain)
  */
 
 import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
 import { VARIANTS } from "./variants.js";
 import { FaceWarper } from "./warp.js";
-import { renderFugglerFeatures, extractSmoothBlendshapes } from "./renderer.js";
+import { ThreeFaceRenderer, extractSmoothBlendshapes } from "./threeRenderer.js";
 
 const WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm";
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -36,21 +39,52 @@ const retakeBtn = document.getElementById("retakeBtn");
 // State
 let activeVariantIndex = 0;
 let filterEnabled = true;
-let facingMode = "user"; // "user" (front) or "environment" (rear)
+let facingMode = "user";
 let stream = null;
 let faceLandmarker = null;
 let warper = null;
+let threeRenderer = null;
+let grainPattern = null;
 let rafId = null;
 let lastVideoTime = -1;
 let smoothedFaces = [];
+let rawLandmarksLatest = [];
 let capturedBlob = null;
 let capturedUrl = null;
 let isStarting = false;
+
+function buildGrainPattern() {
+  const c = document.createElement("canvas");
+  c.width = 96;
+  c.height = 96;
+  const gctx = c.getContext("2d");
+  const img = gctx.createImageData(96, 96);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.floor(Math.random() * 255);
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  gctx.putImageData(img, 0, 0);
+  return ctx.createPattern(c, "repeat");
+}
 
 function setStatus(text, tone = "info") {
   statusPill.textContent = text;
   statusPill.dataset.tone = tone;
   statusPill.hidden = !text;
+}
+
+function updateVariantChipsUI() {
+  for (let i = 0; i < variantBar.children.length; i++) {
+    const el = variantBar.children[i];
+    const isActive = i === activeVariantIndex;
+    el.classList.toggle("active", isActive);
+    if (isActive && el.scrollIntoView) {
+      el.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+    }
+  }
 }
 
 function buildVariantPicker() {
@@ -64,12 +98,20 @@ function buildVariantPicker() {
     const btn = document.createElement("button");
     btn.className = "variant-chip" + (idx === activeVariantIndex ? " active" : "");
     btn.type = "button";
-    btn.textContent = v.name;
     btn.style.setProperty("--chip-accent", v.badgeColor || "#FF6B35");
+
+    const dot = document.createElement("span");
+    dot.className = "chip-dot";
+    dot.style.background = v.badgeColor || "#FF6B35";
+
+    const label = document.createElement("span");
+    label.textContent = v.name;
+
+    btn.appendChild(dot);
+    btn.appendChild(label);
     btn.addEventListener("click", () => {
       activeVariantIndex = idx;
-      for (const el of variantBar.children) el.classList.remove("active");
-      btn.classList.add("active");
+      updateVariantChipsUI();
     });
     variantBar.appendChild(btn);
   });
@@ -83,20 +125,17 @@ function resizeStage() {
     stage.width = w;
     stage.height = h;
   }
-  if (warper) {
-    warper.resize(w, h);
-  }
+  if (warper) warper.resize(w, h);
+  if (threeRenderer) threeRenderer.resize(w, h);
 }
 
 function computeCoverCrop(videoW, videoH, stageW, stageH) {
   const vAspect = videoW / Math.max(1, videoH);
   const sAspect = stageW / Math.max(1, stageH);
   if (vAspect > sAspect) {
-    // Video is wider than stage -> crop left & right
     const cropW = sAspect / vAspect;
     return { x: (1 - cropW) * 0.5, y: 0, w: cropW, h: 1 };
   } else {
-    // Video is taller than stage -> crop top & bottom
     const cropH = vAspect / sAspect;
     return { x: 0, y: (1 - cropH) * 0.5, w: 1, h: cropH };
   }
@@ -144,7 +183,6 @@ async function initFaceLandmarker() {
   try {
     faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, opts);
   } catch {
-    // Graceful fallback to CPU delegate if GPU delegate fails in some environments
     opts.baseOptions.delegate = "CPU";
     faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, opts);
   }
@@ -176,7 +214,6 @@ async function startCamera() {
     try {
       stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch {
-      // Fallback for desktop / fake camera devices that reject facingMode ideal constraints
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
     }
 
@@ -185,20 +222,20 @@ async function startCamera() {
     video.muted = true;
     await video.play();
 
-    if (!warper) {
-      warper = new FaceWarper();
-    }
+    if (!warper) warper = new FaceWarper();
+    if (!threeRenderer) threeRenderer = new ThreeFaceRenderer();
+    if (!grainPattern) grainPattern = buildGrainPattern();
     resizeStage();
 
     startOverlay.hidden = true;
 
     await initFaceLandmarker();
-    setStatus("Strike a monster pose!", "ready");
+    setStatus("Pick a monster!", "ready");
     setTimeout(() => {
-      if (statusPill.textContent === "Strike a monster pose!") {
+      if (statusPill.textContent === "Pick a monster!") {
         statusPill.hidden = true;
       }
-    }, 2400);
+    }, 2200);
 
     if (!rafId) {
       rafId = requestAnimationFrame(renderLoop);
@@ -217,7 +254,7 @@ async function startCamera() {
 function renderLoop() {
   rafId = requestAnimationFrame(renderLoop);
 
-  if (!video || video.readyState < 2 || !warper) return;
+  if (!video || video.readyState < 2 || !warper || !threeRenderer) return;
 
   const vw = video.videoWidth;
   const vh = video.videoHeight;
@@ -229,16 +266,16 @@ function renderLoop() {
   const crop = computeCoverCrop(vw, vh, sw, sh);
   const variant = VARIANTS[activeVariantIndex];
 
-  // Run face tracking when a new video frame arrives
   if (faceLandmarker && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
     try {
       const results = faceLandmarker.detectForVideo(video, performance.now());
       const rawFaces = results.faceLandmarks || [];
       const rawBlend = results.faceBlendshapes || [];
+      rawLandmarksLatest = rawFaces;
 
       if (rawFaces.length > 0) {
-        const nextFaces = rawFaces.map((rawLm, idx) => {
+        smoothedFaces = rawFaces.map((rawLm, idx) => {
           const mapped = mapLandmarksToStage(rawLm, crop, mirror);
           const prev = smoothedFaces[idx];
           return {
@@ -246,7 +283,6 @@ function renderLoop() {
             blendshapes: extractSmoothBlendshapes(rawBlend[idx], prev?.blendshapes)
           };
         });
-        smoothedFaces = nextFaces;
       } else {
         smoothedFaces = [];
       }
@@ -255,20 +291,58 @@ function renderLoop() {
     }
   }
 
-  // 1. Render warped (or raw) video via WebGL
   const aspect = sw / Math.max(1, sh);
-  const controls = filterEnabled && smoothedFaces.length > 0
-    ? warper.buildControls(smoothedFaces.map((f) => f.landmarks), variant.warp, aspect)
-    : [];
+  const hasFaces = filterEnabled && smoothedFaces.length > 0;
+  const faceLandmarksList = hasFaces ? smoothedFaces.map((f) => f.landmarks) : [];
+  const controls = hasFaces ? warper.buildControls(faceLandmarksList, variant.warp, aspect) : [];
 
-  warper.render(video, crop, mirror, controls);
+  // Sample live scene lighting & natural skin tone from raw video
+  warper.updateSceneAndSkinRef(video, rawLandmarksLatest);
 
-  // 2. Blit WebGL output to 2D stage canvas
+  // Update feathered face/ears/neck mask for plush fur shader
+  const furOpts = hasFaces && variant.fur && variant.fur.enabled ? variant.fur : null;
+  if (furOpts) {
+    warper.updateSkinMask(faceLandmarksList, controls, aspect);
+  }
+
+  // 1. Render warped + plush-fur-colored video via WebGL
+  warper.render(video, crop, mirror, controls, furOpts);
+
+  // 2. Blit warped video onto 2D stage canvas
   ctx.drawImage(warper.canvas, 0, 0, sw, sh);
 
-  // 3. Draw Fuggler eyes & human-like flat teeth over warped face(s)
-  if (filterEnabled && smoothedFaces.length > 0) {
-    renderFugglerFeatures(ctx, sw, sh, smoothedFaces, variant, warper, controls);
+  // 3. Render Three.js 3D PBR overlays (lit eyes/buttons/glasses/teeth/gums/tuft) & composite
+  if (hasFaces) {
+    threeRenderer.render(
+      ctx,
+      sw,
+      sh,
+      smoothedFaces,
+      variant,
+      warper,
+      controls,
+      warper.getSceneLighting()
+    );
+
+    // Slight lens-matching softness on the 3D composite so it matches real camera focus
+    ctx.save();
+    try {
+      ctx.filter = "blur(0.45px)";
+    } catch {
+      // Ignore on browsers without canvas filter
+    }
+    ctx.drawImage(threeRenderer.canvas, 0, 0, sw, sh);
+    ctx.restore();
+
+    // Very subtle camera film grain over the frame to unify 3D overlays with phone camera noise
+    if (grainPattern) {
+      ctx.save();
+      ctx.globalAlpha = 0.032;
+      ctx.globalCompositeOperation = "overlay";
+      ctx.fillStyle = grainPattern;
+      ctx.fillRect(0, 0, sw, sh);
+      ctx.restore();
+    }
   }
 }
 
@@ -306,7 +380,6 @@ function capturePhoto() {
     capturedUrl = URL.createObjectURL(blob);
     previewImg.src = capturedUrl;
 
-    // Show Web Share button if supported with files (iOS Safari supports this!)
     const testFile = new File([blob], "monster-booth.png", { type: "image/png" });
     const canShareFiles = Boolean(navigator.canShare && navigator.canShare({ files: [testFile] }));
     shareBtn.hidden = !canShareFiles;
@@ -317,17 +390,12 @@ function capturePhoto() {
 
 async function shareCapturedPhoto() {
   if (!capturedBlob) return;
-  const filename = `monster-booth-${Date.now()}.png`;
+  const filename = `monster-booth-${VARIANTS[activeVariantIndex].id}-${Date.now()}.png`;
   const file = new File([capturedBlob], filename, { type: "image/png" });
   try {
-    await navigator.share({
-      title: "Monster Booth Photo",
-      files: [file]
-    });
+    await navigator.share({ title: "Monster Booth Photo", files: [file] });
   } catch (err) {
-    if (err && err.name !== "AbortError") {
-      downloadCapturedPhoto();
-    }
+    if (err && err.name !== "AbortError") downloadCapturedPhoto();
   }
 }
 
@@ -335,7 +403,7 @@ function downloadCapturedPhoto() {
   if (!capturedUrl) return;
   const a = document.createElement("a");
   a.href = capturedUrl;
-  a.download = `monster-booth-${Date.now()}.png`;
+  a.download = `monster-booth-${VARIANTS[activeVariantIndex].id}-${Date.now()}.png`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -364,16 +432,26 @@ retakeBtn.addEventListener("click", () => {
   previewModal.hidden = true;
 });
 
-// Expose debug hook for automated headless testing
+// Debug hook for automated testing across all 5 variants
 window.__monsterBooth = {
   getState: () => ({
     facesDetected: smoothedFaces.length,
     filterEnabled,
     facingMode,
     variant: VARIANTS[activeVariantIndex].id,
+    variants: VARIANTS.map((v) => v.id),
     videoReady: video.readyState >= 2,
     stageSize: { w: stage.width, h: stage.height }
   }),
+  selectVariant: (idOrIndex) => {
+    const idx = typeof idOrIndex === "number"
+      ? idOrIndex
+      : VARIANTS.findIndex((v) => v.id === idOrIndex);
+    if (idx >= 0 && idx < VARIANTS.length) {
+      activeVariantIndex = idx;
+      updateVariantChipsUI();
+    }
+  },
   setFilterEnabled: (val) => {
     filterEnabled = Boolean(val);
     compareBtn.classList.toggle("is-off", !filterEnabled);
@@ -383,6 +461,4 @@ window.__monsterBooth = {
 
 buildVariantPicker();
 resizeStage();
-
-// Auto-attempt camera start; if iOS Safari blocks without gesture, Start overlay remains ready
 startCamera();

@@ -344,3 +344,25 @@ html, body {
 .secondary-btn:active {
   transform: scale(0.97);
 }
+
+.variant-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.variant-chip:active {
+  transform: scale(0.95);
+}
+.chip-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  flex-shrink: 0;
+}
+.variant-chip.active .chip-dot {
+  border-color: #140E1A;
+}

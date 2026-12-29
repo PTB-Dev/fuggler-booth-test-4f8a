@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Monster Booth | Fuggler-Style Face Filter</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23FF6B35'/><circle cx='22' cy='25' r='9' fill='%23FFF'/><circle cx='23' cy='25' r='4' fill='%23111'/><circle cx='44' cy='27' r='7' fill='%23FFF'/><circle cx='43' cy='27' r='3' fill='%23111'/><rect x='14' y='40' width='36' height='12' rx='6' fill='%231D080D'/><rect x='18' y='41' width='6' height='7' rx='1' fill='%23FFF'/><rect x='25' y='41' width='6' height='8' rx='1' fill='%23FFF'/><rect x='32' y='41' width='6' height='7' rx='1' fill='%23FFF'/><rect x='39' y='41' width='6' height='6' rx='1' fill='%23FFF'/></svg>" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="app">
+    <video id="cameraVideo" playsinline autoplay muted></video>
+    <canvas id="stage"></canvas>
+
+    <header class="top-bar">
+      <div class="brand-pill">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Monster Booth</span>
+      </div>
+      <div id="statusPill" class="status-pill" aria-live="polite">Starting camera...</div>
+    </header>
+
+    <section class="bottom-dock">
+      <div id="variantBar" class="variant-bar" hidden></div>
+
+      <div class="controls-row">
+        <button id="compareBtn" class="side-btn" type="button" aria-label="Toggle filter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="9" cy="10" r="2.5"></circle>
+            <circle cx="15.5" cy="10" r="1.8"></circle>
+            <path d="M7 15.5c1.5 2 8.5 2 10 0"></path>
+            <rect x="3" y="4" width="18" height="16" rx="5"></rect>
+          </svg>
+          <span class="btn-label">Filter On</span>
+        </button>
+
+        <button id="shutterBtn" class="shutter-btn" type="button" aria-label="Take photo">
+          <span class="shutter-inner"></span>
+        </button>
+
+        <button id="flipBtn" class="side-btn" type="button" aria-label="Flip camera">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 7v6h-6"></path>
+            <path d="M3 17v-6h6"></path>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L21 8"></path>
+            <path d="M20.49 15a9 9 0 0 1-14.85 3.36L3 16"></path>
+          </svg>
+          <span class="btn-label">Flip</span>
+        </button>
+      </div>
+    </section>
+
+    <div id="flashOverlay" class="flash-overlay"></div>
+
+    <div id="startOverlay" class="overlay-screen" hidden>
+      <div class="start-card">
+        <h1>Monster Booth</h1>
+        <p>Fuggler-style photo booth! Warp your head, add goofy glossy eyes and human teeth, and snap a party photo.</p>
+        <button id="startBtn" class="primary-btn" type="button">Start Camera</button>
+        <div id="startError" class="start-error" hidden></div>
+      </div>
+    </div>
+
+    <div id="previewModal" class="preview-modal" hidden>
+      <div class="preview-frame">
+        <img id="previewImg" alt="Captured Monster Booth photo" />
+      </div>
+      <div class="preview-actions">
+        <button id="shareBtn" class="primary-btn" type="button">Share / Save Photo</button>
+        <div class="preview-row">
+          <button id="downloadBtn" class="secondary-btn" type="button">Download PNG</button>
+          <button id="retakeBtn" class="secondary-btn" type="button">Retake</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

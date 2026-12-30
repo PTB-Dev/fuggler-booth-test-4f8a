@@ -45,6 +45,7 @@ uniform vec3 uTintColor;
 uniform vec3 uSkinRef;
 uniform float uFiberStrength;
 uniform float uFiberScale;
+uniform float uPatchy;
 
 varying vec2 vUv;
 

@@ -1,13 +1,14 @@
 /**
  * Photorealistic Three.js 3D PBR Face Overlay Renderer
  * - Lit 3D glass/doll eyeballs with Studio Ring-Light Environment Map (PMREMGenerator)
- *   + 3D curved skin/fur-matched eyelids (blink tracking).
- * - Lit 3D beveled sewing buttons (mismatched green & brown) + 3D round glasses.
- * - Wider, soft-feathered 3D mouth blended into real lips + 8 distinct 3D teeth sets:
- *   buck-teeth, snaggletooth, baby-teeth, huge-chompers, braces (3D brackets + archwire + ties),
- *   missing-front, overbite, gap-tooth, and full-row.
- * - 7 photoreal-style funny hair pieces (mohawk, rooster-crest, spiky-tuft, pigtails,
- *   comb-over, clown-fringe, bowl-cut; NO afro/poof) matched to live scene lighting.
+ *   + 3D curved skin/fur-matched eyelids (blink tracking) + optional fuzzy plush eye rims (Unicorn).
+ * - Lit 3D beveled sewing buttons + 3D round glasses + 3D pearlescent spiral Unicorn horn.
+ * - 14 distinct 3D teeth sets: unicorn-scattered, rabbit-gap, braces, single-giant,
+ *   jack-o-lantern, shark-teeth, double-row, vampire-fangs, baby-teeth, gold-teeth,
+ *   huge-chompers, snaggletooth, overbite, missing-front (plus buck-teeth & full-row).
+ * - Real-time tongue-out detection (blendshape + pink tongue pixel check): parts lower teeth
+ *   & cavity so the kid's real tongue shows naturally beneath upper teeth, or extends a
+ *   glossy wet 3D Fuggler tongue on looks with fugglerTongue: true.
  */
 
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
@@ -17,7 +18,11 @@ import {
   createToothEnamelTexture,
   createContactShadowTexture,
   createFeatheredLipTexture,
-  createFeatheredCavityTexture
+  createFeatheredCavityTexture,
+  createUnicornHornTexture,
+  createFuzzyEyeRimTexture,
+  createRottenToothTexture,
+  createWetTongueTexture
 } from "./textures.js";
 import { createHairPieceTexture } from "./hairTextures.js";
 
@@ -115,6 +120,73 @@ function createRoundedToothGeometry() {
   return geo;
 }
 
+function createFangToothGeometry() {
+  // Sharp glossy vampire fang pointing downward (-Y)
+  const geo = new THREE.ConeGeometry(0.46, 1.18, 16, 6);
+  geo.rotateX(Math.PI); // point down
+  geo.scale(1.0, 1.0, 0.68);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSharkToothGeometry() {
+  // Razor-sharp triangular shark tooth pointing downward (-Y)
+  const geo = new THREE.ConeGeometry(0.54, 1.05, 4, 4);
+  geo.rotateY(Math.PI / 4);
+  geo.rotateX(Math.PI);
+  geo.scale(1.05, 1.0, 0.42);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createUnicornHornGeometry() {
+  // True 3D twisted spiral unicorn horn pointing upward (+Y)
+  const geo = new THREE.ConeGeometry(1.0, 3.3, 40, 36, false);
+  geo.translate(0, 1.65, 0); // base at y=0, tip at y=3.3
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const yNorm = clamp(y / 3.3, 0, 1);
+    const r = Math.hypot(x, z);
+    if (r > 0.001) {
+      const theta = Math.atan2(z, x);
+      // 3-start helical spiral ridges that taper toward the tip
+      const spiral = Math.sin(theta * 3.0 + yNorm * 15.0) * 0.14 * (1.0 - yNorm * 0.65);
+      // Softly round/tuck the very bottom rim so there is no flat cone cut
+      const baseRound = yNorm < 0.10 ? 0.78 + (yNorm / 0.10) * 0.22 : 1.0;
+      const scaleR = ((r + spiral) * baseRound) / r;
+      x *= scaleR;
+      z *= scaleR;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createWetTongueGeometry() {
+  // Smooth curved fleshy 3D Fuggler tongue extending outward (+Z) and downward (-Y)
+  const geo = new THREE.SphereGeometry(1, 24, 20);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    // Flatten top-to-bottom, elongate downward, curl tip slightly forward
+    x *= 0.85 * (1.0 - Math.max(0, -y) * 0.28);
+    y = (y - 1.0) * 0.95; // extends from y=0 down to y=-1.9
+    const downT = clamp(-y / 1.9, 0, 1);
+    z = z * 0.34 + Math.sin(downT * Math.PI * 0.75) * 0.55;
+    // Slight center crease
+    if (z > 0) z -= Math.exp(-x * x * 18.0) * 0.09;
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class ThreeFaceRenderer {
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -152,10 +224,18 @@ export class ThreeFaceRenderer {
     this.contactShadowTex = createContactShadowTexture();
     this.featheredLipTex = createFeatheredLipTexture();
     this.featheredCavityTex = createFeatheredCavityTexture();
+    this.unicornHornTex = createUnicornHornTexture();
+    this.rottenToothTex = createRottenToothTexture();
+    this.wetTongueTex = createWetTongueTexture();
+
     this.sphereGeo = new THREE.SphereGeometry(1, 36, 28);
     this.upperLidGeo = new THREE.SphereGeometry(1.045, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.52);
     this.lowerLidGeo = new THREE.SphereGeometry(1.042, 32, 16, 0, Math.PI * 2, Math.PI * 0.72, Math.PI * 0.28);
     this.toothGeo = createRoundedToothGeometry();
+    this.fangGeo = createFangToothGeometry();
+    this.sharkGeo = createSharkToothGeometry();
+    this.hornGeo = createUnicornHornGeometry();
+    this.tongueGeo = createWetTongueGeometry();
     this.buttonGeo = new THREE.CylinderGeometry(1, 1.03, 0.26, 36);
     this.buttonGeo.rotateX(Math.PI / 2);
     this.bracketGeo = new THREE.BoxGeometry(0.42, 0.34, 0.26);
@@ -165,6 +245,9 @@ export class ThreeFaceRenderer {
     this.buttonTexCache = new Map();
     this.toothTexCache = new Map();
     this.hairTexCache = new Map();
+    this.rimTexCache = new Map();
+
+    this.tongueScores = [0, 0];
 
     this.faceRigs = [this.createFaceRig(), this.createFaceRig()];
     this.faceRigs.forEach((rig) => {
@@ -172,6 +255,10 @@ export class ThreeFaceRenderer {
       this.scene.add(rig.root);
     });
     this.activeVariantId = null;
+  }
+
+  getLastTongueScore() {
+    return this.tongueScores[0] || 0;
   }
 
   getEyeTexture(irisColor, irisHighlight) {
@@ -206,6 +293,13 @@ export class ThreeFaceRenderer {
     return this.hairTexCache.get(key);
   }
 
+  getFuzzyRimTexture(hex) {
+    if (!this.rimTexCache.has(hex)) {
+      this.rimTexCache.set(hex, createFuzzyEyeRimTexture(hex));
+    }
+    return this.rimTexCache.get(hex);
+  }
+
   createEyeRig() {
     const group = new THREE.Group();
 
@@ -218,6 +312,17 @@ export class ThreeFaceRenderer {
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 2.75), shadowMat);
     shadow.position.z = -0.35;
     group.add(shadow);
+
+    // Optional fuzzy plush stitched eye rim (Unicorn Fuggler)
+    const rimMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.96
+    });
+    const rimMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.95, 2.95), rimMat);
+    rimMesh.position.z = 0.85;
+    rimMesh.visible = false;
+    group.add(rimMesh);
 
     const ballMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
@@ -260,7 +365,7 @@ export class ThreeFaceRenderer {
     buttonMesh.visible = false;
     group.add(buttonMesh);
 
-    return { group, shadow, ballPivot, ballMat, upperLidPivot, lowerLid, lidMat, buttonMesh, buttonMat };
+    return { group, shadow, rimMesh, rimMat, ballPivot, ballMat, upperLidPivot, lowerLid, lidMat, buttonMesh, buttonMat };
   }
 
   createGlassesRig() {
@@ -295,10 +400,42 @@ export class ThreeFaceRenderer {
     return { group, leftRim, rightRim, leftLens, rightLens, bridge, frameMat };
   }
 
+  createHornRig() {
+    const group = new THREE.Group();
+    const baseShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 2.2),
+      new THREE.MeshBasicMaterial({
+        map: this.contactShadowTex,
+        color: 0xd96cb8,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65
+      })
+    );
+    baseShadow.position.set(0, 0.15, -0.4);
+    group.add(baseShadow);
+
+    const hornMat = new THREE.MeshPhysicalMaterial({
+      map: this.unicornHornTex,
+      color: 0xffd8f0,
+      roughness: 0.12,
+      metalness: 0.06,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      iridescence: 0.85,
+      iridescenceIOR: 1.4,
+      envMapIntensity: 1.9
+    });
+    const mesh = new THREE.Mesh(this.hornGeo, hornMat);
+    mesh.rotation.x = 0.18;
+    group.add(mesh);
+    group.visible = false;
+    return { group, mesh, hornMat };
+  }
+
   createMouthRig() {
     const group = new THREE.Group();
 
-    // Soft outer contact shadow blending into real skin/lips
     const shadowMat = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
       transparent: true,
@@ -309,7 +446,6 @@ export class ThreeFaceRenderer {
     shadow.position.z = -4;
     group.add(shadow);
 
-    // Soft-feathered dark velvety inner mouth cavity (zero hard black edge!)
     const cavity = new THREE.Mesh(
       new THREE.PlaneGeometry(2.12, 2.12),
       new THREE.MeshBasicMaterial({ map: this.featheredCavityTex, transparent: true, depthWrite: false })
@@ -317,7 +453,6 @@ export class ThreeFaceRenderer {
     cavity.position.z = -3;
     group.add(cavity);
 
-    // Soft-feathered fleshy lip cushion (fades organically into real lips, ZERO hard edge!)
     const lipMat = new THREE.MeshBasicMaterial({
       map: this.featheredLipTex,
       color: 0xd16e82,
@@ -329,7 +464,6 @@ export class ThreeFaceRenderer {
     lipPlane.position.z = 11;
     group.add(lipPlane);
 
-    // Wet bumpy 3D pink upper & lower gum ridges
     const gumMat = new THREE.MeshPhysicalMaterial({
       color: 0xc86274,
       roughness: 0.24,
@@ -344,7 +478,7 @@ export class ThreeFaceRenderer {
     lowerGum.rotation.z = Math.PI / 2;
     group.add(upperGum, lowerGum);
 
-    // Wet human enamel PBR material
+    // Tooth materials: normal ivory enamel, 24k gleaming gold, rotten jack-o-lantern
     const toothMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: 0.14,
@@ -353,8 +487,25 @@ export class ThreeFaceRenderer {
       clearcoatRoughness: 0.07,
       envMapIntensity: 1.5
     });
+    const goldMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffc840,
+      roughness: 0.14,
+      metalness: 0.96,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 2.1
+    });
+    const rottenMat = new THREE.MeshPhysicalMaterial({
+      map: this.rottenToothTex,
+      color: 0xd9c282,
+      roughness: 0.36,
+      metalness: 0.0,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.1
+    });
 
-    // Metallic 3D orthodontic braces materials (silver brackets + gleaming archwire + colorful ties)
+    // Metallic 3D orthodontic braces materials
     const metalMat = new THREE.MeshStandardMaterial({
       color: 0xdde3eb,
       roughness: 0.18,
@@ -365,7 +516,7 @@ export class ThreeFaceRenderer {
 
     const upperTeeth = [];
     const upperBrackets = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(this.toothGeo, toothMat);
       const br = new THREE.Mesh(this.bracketGeo, metalMat);
       br.position.set(0, -0.05, 0.36);
@@ -382,23 +533,56 @@ export class ThreeFaceRenderer {
       upperBrackets.push(br);
     }
 
+    // Second inner row for double-row teeth!
+    const upperTeeth2 = [];
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(this.toothGeo, toothMat);
+      m.visible = false;
+      group.add(m);
+      upperTeeth2.push(m);
+    }
+
     const lowerTeeth = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(this.toothGeo, toothMat);
       group.add(m);
       lowerTeeth.push(m);
     }
 
-    // Gleaming 3D orthodontic archwire curving across upper teeth
+    const lowerTeeth2 = [];
+    for (let i = 0; i < 9; i++) {
+      const m = new THREE.Mesh(this.toothGeo, toothMat);
+      m.visible = false;
+      group.add(m);
+      lowerTeeth2.push(m);
+    }
+
     const archWire = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1, 8), metalMat);
     archWire.rotation.z = Math.PI / 2;
     archWire.visible = false;
     group.add(archWire);
 
+    // Optional photoreal 3D glossy wet pink Fuggler tongue!
+    const tongueMat = new THREE.MeshPhysicalMaterial({
+      map: this.wetTongueTex,
+      color: 0xff8ea6,
+      roughness: 0.16,
+      metalness: 0.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.65
+    });
+    const tongueMesh = new THREE.Mesh(this.tongueGeo, tongueMat);
+    tongueMesh.visible = false;
+    group.add(tongueMesh);
+
     return {
       group, shadow, cavity, lipPlane, lipMat,
-      upperGum, lowerGum, gumMat, toothMat,
-      upperTeeth, upperBrackets, lowerTeeth, archWire
+      upperGum, lowerGum, gumMat,
+      toothMat, goldMat, rottenMat,
+      upperTeeth, upperBrackets, upperTeeth2,
+      lowerTeeth, lowerTeeth2, archWire,
+      tongueMesh
     };
   }
 
@@ -407,9 +591,9 @@ export class ThreeFaceRenderer {
     const leftEye = this.createEyeRig();
     const rightEye = this.createEyeRig();
     const glasses = this.createGlassesRig();
+    const horn = this.createHornRig();
     const mouth = this.createMouthRig();
 
-    // Funny hair piece card (matched to scene lighting via MeshBasicMaterial color tint)
     const hairMat = new THREE.MeshBasicMaterial({
       transparent: true,
       depthWrite: false
@@ -417,8 +601,8 @@ export class ThreeFaceRenderer {
     const hairMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hairMat);
     hairMesh.visible = false;
 
-    root.add(leftEye.group, rightEye.group, glasses.group, mouth.group, hairMesh);
-    return { root, leftEye, rightEye, glasses, mouth, hairMesh, hairMat };
+    root.add(leftEye.group, rightEye.group, glasses.group, horn.group, mouth.group, hairMesh);
+    return { root, leftEye, rightEye, glasses, horn, mouth, hairMesh, hairMat };
   }
 
   configureVariant(variant) {
@@ -436,6 +620,7 @@ export class ThreeFaceRenderer {
         rig.leftEye.ballPivot.visible = false;
         rig.leftEye.upperLidPivot.visible = false;
         rig.leftEye.lowerLid.visible = false;
+        rig.leftEye.rimMesh.visible = false;
         rig.leftEye.buttonMesh.visible = true;
         rig.leftEye.buttonMat.map = lTex.map;
         rig.leftEye.buttonMat.bumpMap = lTex.bumpMap;
@@ -444,12 +629,14 @@ export class ThreeFaceRenderer {
         rig.rightEye.ballPivot.visible = false;
         rig.rightEye.upperLidPivot.visible = false;
         rig.rightEye.lowerLid.visible = false;
+        rig.rightEye.rimMesh.visible = false;
         rig.rightEye.buttonMesh.visible = true;
         rig.rightEye.buttonMat.map = rTex.map;
         rig.rightEye.buttonMat.bumpMap = rTex.bumpMap;
         rig.rightEye.buttonMat.needsUpdate = true;
       } else {
         const eyeTex = this.getEyeTexture(eCfg.irisColor, eCfg.irisHighlight);
+        const rimTex = eCfg.rimColor ? this.getFuzzyRimTexture(eCfg.rimColor) : null;
         for (const eye of [rig.leftEye, rig.rightEye]) {
           eye.ballPivot.visible = true;
           eye.upperLidPivot.visible = true;
@@ -457,15 +644,26 @@ export class ThreeFaceRenderer {
           eye.buttonMesh.visible = false;
           eye.ballMat.map = eyeTex;
           eye.ballMat.needsUpdate = true;
+          if (rimTex) {
+            eye.rimMesh.visible = true;
+            eye.rimMat.map = rimTex;
+            eye.rimMat.needsUpdate = true;
+          } else {
+            eye.rimMesh.visible = false;
+          }
         }
       }
 
       rig.glasses.group.visible = eCfg.type === "glasses-doll";
-      if (eCfg.glassesColor) rig.glasses.frameMat.color.set(eCfg.glassesColor);
+      if (eCfg.glassesColor) {
+        rig.glasses.frameMat.color.set(eCfg.glassesColor);
+      }
 
-      rig.mouth.gumMat.color.set(mCfg.gumColor);
+      rig.horn.group.visible = Boolean(variant.horn && variant.horn.enabled);
+
       rig.mouth.toothMat.map = toothTex;
       rig.mouth.toothMat.needsUpdate = true;
+      rig.mouth.gumMat.color.set(mCfg.gumColor || "#C46272");
 
       if (variant.hair) {
         rig.hairMat.map = this.getHairTexture(variant.hair);
@@ -489,36 +687,135 @@ export class ThreeFaceRenderer {
   }
 
   updateLighting(sceneLighting) {
-    if (!sceneLighting) return;
-    const b = sceneLighting.brightness;
-    const [tr, tg, tb] = sceneLighting.tint;
-    this.keyLight.color.setRGB(tr, tg, tb);
-    this.keyLight.intensity = 1.45 * b;
-    this.hemiLight.intensity = 0.90 * b;
-    this.fillLight.intensity = 0.50 * b;
+    const b = clamp(sceneLighting.brightness || 0.55, 0.25, 0.92);
+    const tint = sceneLighting.tint || [1, 1, 1];
+    this.keyLight.color.setRGB(clamp(tint[0], 0.78, 1.15), clamp(tint[1], 0.78, 1.15), clamp(tint[2], 0.78, 1.15));
+    this.keyLight.intensity = 1.05 + b * 0.95;
+    this.hemiLight.intensity = 0.65 + b * 0.55;
+    this.renderer.toneMappingExposure = 0.88 + b * 0.32;
   }
 
-  positionMouth(mouthRig, mCx, mCy, mouthW, openH, angle, jawOpen, mCfg, lipSkinRGB) {
-    const halfW = mouthW * 0.5;
-    const halfH = Math.max(12, openH * 0.5);
-    const layout = mCfg.layout || "full-row";
-    const crook = mCfg.crookedness || 0.18;
+  detectTongueOut(stageCtx, stageW, stageH, lm, toScreen, bs, prevScore) {
+    // 1. Check MediaPipe blendshape first (if present in this Face Landmarker build)
+    const bsTongue = bs.tongueOut || 0;
+    if (bsTongue > 0.35) {
+      return prevScore * 0.45 + bsTongue * 0.55;
+    }
 
-    mouthRig.group.position.set(mCx, -mCy, 22);
+    // 2. Pixel-based pink tongue detector below the inner lip compared to cheek skin tone
+    const mL = toScreen(lm[61]);
+    const mR = toScreen(lm[291]);
+    const mTop = toScreen(lm[13]);
+    const mBot = toScreen(lm[14]);
+    const mLowOuter = toScreen(lm[17]);
+    const mouthW = Math.max(24, Math.hypot(mR.x - mL.x, mR.y - mL.y));
+    const lipGap = Math.hypot(mBot.x - mTop.x, mBot.y - mTop.y);
+    const jawOpen = bs.jawOpen || 0;
+
+    // Sample cheek skin reference for adaptive redness baseline
+    const cheekL = toScreen(lm[116]);
+    const cheekR = toScreen(lm[345]);
+    const cL = sampleCanvasSkinRGB(stageCtx, cheekL.x, cheekL.y, stageW, stageH);
+    const cR = sampleCanvasSkinRGB(stageCtx, cheekR.x, cheekR.y, stageW, stageH);
+    const cheekRG = ((cL[0] - cL[1]) + (cR[0] - cR[1])) * 0.5;
+
+    const cx = (mL.x + mR.x) * 0.5;
+    // Sample grid from just below upper inner lip down below lower outer lip
+    const yStart = mTop.y + lipGap * 0.35;
+    const yEnd = Math.max(mLowOuter.y + mouthW * 0.16, mBot.y + mouthW * 0.24);
+    const halfSpanX = mouthW * 0.26;
+
+    let hits = 0;
+    let total = 0;
+    try {
+      for (let gy = 0; gy < 4; gy++) {
+        const py = clamp(Math.round(yStart + (yEnd - yStart) * (gy / 3)), 2, stageH - 3);
+        for (let gx = -2; gx <= 2; gx++) {
+          const px = clamp(Math.round(cx + (gx / 2) * halfSpanX), 2, stageW - 3);
+          const d = stageCtx.getImageData(px, py, 1, 1).data;
+          const r = d[0] / 255;
+          const g = d[1] / 255;
+          const b = d[2] / 255;
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          const rg = r - g;
+          // Tongue is distinctly pinker/redder than cheek skin, not dark shadow, warm pink-red
+          if (luma > 0.24 && luma < 0.88 && rg > cheekRG + 0.055 && rg > 0.10 && r > b * 1.05) {
+            hits++;
+          }
+          total++;
+        }
+      }
+    } catch {
+      return prevScore * 0.7;
+    }
+
+    const pinkFrac = total > 0 ? hits / total : 0;
+    // Require either mouth visibly open OR strong lower-lip/below-lip tongue pink presence
+    const openGate = (jawOpen > 0.07 || lipGap > mouthW * 0.10 || pinkFrac > 0.42) ? 1.0 : 0.0;
+    const raw = openGate * clamp((pinkFrac - 0.20) / 0.32, 0, 1);
+    return prevScore * 0.55 + raw * 0.45;
+  }
+
+  positionEye(eyeRig, cx, cy, radius, angle, gazeX, gazeY, blink, droop, skinRGB, isButton, lidColorHex) {
+    eyeRig.group.position.set(cx, -cy, 0);
+    eyeRig.group.rotation.z = -angle;
+    eyeRig.group.scale.set(radius, radius, radius);
+
+    if (isButton) {
+      eyeRig.buttonMesh.rotation.y = gazeX * 0.14;
+      eyeRig.buttonMesh.rotation.x = -gazeY * 0.12;
+      return;
+    }
+
+    if (lidColorHex) {
+      eyeRig.lidMat.color.set(lidColorHex);
+    } else {
+      eyeRig.lidMat.color.setRGB(
+        clamp(skinRGB[0] * 0.90, 0.08, 1.0),
+        clamp(skinRGB[1] * 0.88, 0.08, 1.0),
+        clamp(skinRGB[2] * 0.86, 0.08, 1.0)
+      );
+    }
+
+    eyeRig.ballPivot.rotation.y = clamp(gazeX, -0.45, 0.45);
+    eyeRig.ballPivot.rotation.x = clamp(gazeY, -0.35, 0.35);
+
+    const effectiveDroop = clamp(droop + blink * 0.72, 0.05, 0.95);
+    eyeRig.upperLidPivot.rotation.x = -0.36 + effectiveDroop * 0.96;
+  }
+
+  positionMouth(mouthRig, cx, cy, mouthW, openH, angle, jawOpen, mCfg, lipSkinRGB, tongueScore) {
+    mouthRig.group.position.set(cx, -cy, 12);
     mouthRig.group.rotation.z = -angle;
 
-    // Soft-feathered lip color blended between real sampled lip/skin tone and warm pink lip tint
-    const baseLip = new THREE.Color(mCfg.lipColor || "#C46878");
-    const blendAmt = mCfg.lipBlend !== undefined ? mCfg.lipBlend : 0.62;
-    mouthRig.lipMat.color.setRGB(
-      baseLip.r * blendAmt + lipSkinRGB[0] * (1 - blendAmt),
-      baseLip.g * blendAmt + lipSkinRGB[1] * (1 - blendAmt),
-      baseLip.b * blendAmt + lipSkinRGB[2] * (1 - blendAmt)
-    );
+    const halfW = mouthW * 0.5;
+    const halfH = Math.max(10, openH * 0.5);
+    const layout = mCfg.layout || "full-row";
+    const tongueOut = tongueScore > 0.35;
+    const realTonguePassThrough = tongueOut && !mCfg.fugglerTongue;
+    const showFugglerTongue = tongueOut && Boolean(mCfg.fugglerTongue);
 
-    mouthRig.shadow.scale.set(halfW * 1.12, halfH * 1.25, 1);
-    mouthRig.cavity.scale.set(halfW * 0.92, halfH * 0.86, 1);
-    mouthRig.lipPlane.scale.set(halfW * 1.06, halfH * 1.08, 1);
+    // Blend lip cushion toward real lip skin tone (unless Unicorn bright red gummy mouth)
+    const targetLip = new THREE.Color(mCfg.lipColor || "#C46878");
+    const realLip = new THREE.Color(lipSkinRGB[0], lipSkinRGB[1], lipSkinRGB[2]);
+    realLip.lerp(targetLip, mCfg.lipBlend ?? 0.65);
+    mouthRig.lipMat.color.copy(realLip);
+
+    if (realTonguePassThrough) {
+      // Shift dark cavity UP so ONLY the upper mouth interior is covered, letting the kid's real tongue shine through!
+      mouthRig.shadow.position.set(0, halfH * 0.35, -4);
+      mouthRig.shadow.scale.set(halfW * 0.95, halfH * 0.55, 1);
+      mouthRig.cavity.position.set(0, halfH * 0.45, -3);
+      mouthRig.cavity.scale.set(halfW * 0.86, halfH * 0.46, 1);
+      mouthRig.lipPlane.visible = false;
+    } else {
+      mouthRig.shadow.position.set(0, 0, -4);
+      mouthRig.shadow.scale.set(halfW * 1.15, halfH * 1.15, 1);
+      mouthRig.cavity.position.set(0, 0, -3);
+      mouthRig.cavity.scale.set(halfW * 0.92, halfH * 0.86, 1);
+      mouthRig.lipPlane.visible = true;
+      mouthRig.lipPlane.scale.set(halfW * 1.06, halfH * 1.08, 1);
+    }
 
     const isOverbite = layout === "overbite";
     const isBraces = layout === "braces";
@@ -528,20 +825,145 @@ export class ThreeFaceRenderer {
     mouthRig.upperGum.scale.set(halfH * (isOverbite ? 0.66 : 0.52), halfW * 0.74, halfH * 0.42);
 
     const lowerReveal = clamp(jawOpen * 1.4 + 0.36, 0.36, 1.0);
+    mouthRig.lowerGum.visible = !tongueOut;
     mouthRig.lowerGum.position.set(0, -halfH * 0.66, isOverbite ? -2 : 1);
     mouthRig.lowerGum.scale.set(halfH * 0.44 * lowerReveal, halfW * 0.68, halfH * 0.36);
 
-    // Define upper & lower teeth specs for each of the 8+ distinct teeth sets!
+    // Optional 3D glossy wet pink Fuggler tongue!
+    if (showFugglerTongue) {
+      mouthRig.tongueMesh.visible = true;
+      const ext = clamp((tongueScore - 0.25) / 0.55, 0.35, 1.0);
+      mouthRig.tongueMesh.position.set(0, -halfH * 0.12, 4);
+      mouthRig.tongueMesh.scale.set(halfW * 0.46, halfH * (1.25 + ext * 0.85), halfH * 0.75);
+      mouthRig.tongueMesh.rotation.x = 0.22;
+    } else {
+      mouthRig.tongueMesh.visible = false;
+    }
+
+    // Build upper, lower, and optional inner double-row tooth specs
     let uSpecs = [];
     let lSpecs = [];
+    let uSpecs2 = [];
+    let lSpecs2 = [];
 
-    if (layout === "buck-teeth") {
-      // 2 HUGE prominent center buck teeth + smaller flanking teeth
+    if (layout === "unicorn-scattered") {
+      // Exact match to Unicorn Fuggler: scattered uneven human teeth + big upper-right gap!
+      uSpecs = [
+        { t: -0.78, w: 0.74, h: 0.82, z: 1, tilt: -0.14 },
+        { t: -0.56, w: 0.82, h: 0.94, z: 2, tilt: 0.06 },
+        { t: -0.34, w: 0.78, h: 0.90, z: 2, tilt: -0.08 },
+        { t: -0.08, w: 0.94, h: 0.98, z: 3, tilt: 0.05 },
+        // BIG MISSING GAP from +0.08 to +0.36 just like the Unicorn reference!
+        { t:  0.46, w: 0.76, h: 1.02, z: 3, tilt: -0.12 },
+        { t:  0.72, w: 0.68, h: 0.84, z: 1, tilt: 0.16 }
+      ];
+      lSpecs = [
+        { t: -0.72, w: 0.74, h: 0.90, tilt: 0.10 },
+        { t: -0.48, w: 0.72, h: 0.84, tilt: -0.06 },
+        { t: -0.26, w: 0.78, h: 0.88, tilt: 0.05 },
+        { t: -0.04, w: 0.76, h: 0.92, tilt: -0.05 },
+        { t:  0.18, w: 0.82, h: 0.96, tilt: 0.08 },
+        { t:  0.42, w: 0.74, h: 0.88, tilt: -0.10 },
+        { t:  0.66, w: 0.78, h: 0.94, tilt: 0.14 }
+      ];
+    } else if (layout === "vampire-fangs") {
+      // Sharp elongated glossy vampire fangs flanking human incisors!
+      uSpecs = [
+        { t: -0.78, w: 0.78, h: 0.76, z: 1, tilt: -0.06 },
+        { t: -0.50, w: 0.98, h: 1.56, z: 7, tilt: 0.04, geo: "fang" }, // Left Vampire Fang!
+        { t: -0.24, w: 0.84, h: 0.82, z: 2, tilt: 0.02 },
+        { t:  0.00, w: 0.86, h: 0.84, z: 2, tilt: 0.00 },
+        { t:  0.24, w: 0.84, h: 0.82, z: 2, tilt: -0.02 },
+        { t:  0.50, w: 0.98, h: 1.56, z: 7, tilt: -0.04, geo: "fang" }, // Right Vampire Fang!
+        { t:  0.78, w: 0.78, h: 0.76, z: 1, tilt: 0.06 }
+      ];
+      lSpecs = [
+        { t: -0.46, w: 0.74, h: 1.12, z: 3, geo: "fang" },
+        { t: -0.18, w: 0.76, h: 0.72 },
+        { t:  0.18, w: 0.76, h: 0.72 },
+        { t:  0.46, w: 0.74, h: 1.12, z: 3, geo: "fang" }
+      ];
+    } else if (layout === "shark-teeth") {
+      // Two razor-sharp serrated triangular shark tooth rows!
+      for (let i = 0; i < 9; i++) {
+        const t = ((i + 0.5) / 9) * 2 - 1;
+        const centerBoost = 1.0 + (1.0 - Math.abs(t)) * 0.35;
+        uSpecs.push({ t: t * 0.88, w: 0.88, h: 1.12 * centerBoost, z: 4, tilt: -t * 0.14, geo: "shark" });
+      }
+      for (let i = 0; i < 8; i++) {
+        const t = ((i + 0.5) / 8) * 2 - 1;
+        lSpecs.push({ t: t * 0.84, w: 0.82, h: 1.02, z: 2, tilt: t * 0.12, geo: "shark" });
+      }
+    } else if (layout === "single-giant") {
+      // ONE hilariously massive square tooth smack in the center!
+      uSpecs = [
+        { t: 0.0, w: 3.15, h: 1.54, z: 8, tilt: 0.04 }
+      ];
+      lSpecs = [
+        { t: -0.58, w: 0.62, h: 0.62 },
+        { t:  0.58, w: 0.62, h: 0.62 }
+      ];
+    } else if (layout === "rabbit-gap") {
+      // Two ultra-long rabbit incisors separated by a BIG comical vertical gap!
+      uSpecs = [
+        { t: -0.68, w: 0.68, h: 0.60, z: 0 },
+        { t: -0.26, w: 1.06, h: 1.62, z: 7, tilt: 0.06 },  // Long left rabbit tooth
+        // Big vertical gap in the dead center!
+        { t:  0.26, w: 1.06, h: 1.62, z: 7, tilt: -0.06 }, // Long right rabbit tooth
+        { t:  0.68, w: 0.68, h: 0.60, z: 0 }
+      ];
+      lSpecs = [
+        { t: -0.34, w: 0.72, h: 0.66 },
+        { t:  0.34, w: 0.72, h: 0.66 }
+      ];
+    } else if (layout === "gold-teeth") {
+      // Gleaming 24k metallic gold front grillz with ivory molars!
+      for (let i = 0; i < 8; i++) {
+        const t = ((i + 0.5) / 8) * 2 - 1;
+        const isGold = i >= 1 && i <= 6;
+        uSpecs.push({ t: t * 0.88, w: 1.08, h: 1.12, z: isGold ? 5 : 2, tilt: hash1(i, 3) * 0.04, mat: isGold ? "gold" : "tooth" });
+      }
+      for (let i = 0; i < 6; i++) {
+        const t = ((i + 0.5) / 6) * 2 - 1;
+        const isGold = i >= 1 && i <= 4;
+        lSpecs.push({ t: t * 0.80, w: 0.98, h: 0.92, z: isGold ? 3 : 1, mat: isGold ? "gold" : "tooth" });
+      }
+    } else if (layout === "jack-o-lantern") {
+      // Rotten darkly-stained crooked jack-o-lantern teeth with big alternating gaps!
+      uSpecs = [
+        { t: -0.72, w: 0.86, h: 1.08, z: 2, tilt: -0.22, mat: "rotten" },
+        { t: -0.20, w: 1.04, h: 1.24, z: 4, tilt:  0.16, mat: "rotten" },
+        { t:  0.42, w: 0.96, h: 1.18, z: 3, tilt: -0.20, mat: "rotten" }
+      ];
+      lSpecs = [
+        { t: -0.46, w: 0.94, h: 1.10, z: 2, tilt:  0.18, mat: "rotten" },
+        { t:  0.12, w: 0.98, h: 1.16, z: 3, tilt: -0.15, mat: "rotten" },
+        { t:  0.68, w: 0.82, h: 0.96, z: 1, tilt:  0.22, mat: "rotten" }
+      ];
+    } else if (layout === "double-row") {
+      // Creepy-funny Fuggler double row of teeth (outer + staggered inner row!)
+      for (let i = 0; i < 8; i++) {
+        const t = ((i + 0.5) / 8) * 2 - 1;
+        uSpecs.push({ t: t * 0.88, w: 0.96, h: 0.92, z: 6, tilt: hash1(i, 7) * 0.08 });
+      }
+      for (let i = 0; i < 7; i++) {
+        const t = ((i + 0.5) / 7) * 2 - 1;
+        uSpecs2.push({ t: t * 0.80, w: 0.92, h: 1.04, z: -0.5, yOff: -0.24, tilt: hash1(i, 19) * 0.10 });
+      }
+      for (let i = 0; i < 7; i++) {
+        const t = ((i + 0.5) / 7) * 2 - 1;
+        lSpecs.push({ t: t * 0.84, w: 0.92, h: 0.82, z: 4 });
+      }
+      for (let i = 0; i < 6; i++) {
+        const t = ((i + 0.5) / 6) * 2 - 1;
+        lSpecs2.push({ t: t * 0.76, w: 0.86, h: 0.90, z: -0.5, yOff: 0.22 });
+      }
+    } else if (layout === "buck-teeth") {
       uSpecs = [
         { t: -0.72, w: 0.75, h: 0.62, z: 0, tilt: -0.05 },
         { t: -0.45, w: 0.82, h: 0.72, z: 1, tilt: -0.04 },
-        { t: -0.14, w: 1.38, h: 1.42, z: 6, tilt: 0.05 },  // HUGE left buck incisor
-        { t:  0.14, w: 1.38, h: 1.42, z: 6, tilt: -0.05 }, // HUGE right buck incisor
+        { t: -0.14, w: 1.38, h: 1.42, z: 6, tilt: 0.05 },
+        { t:  0.14, w: 1.38, h: 1.42, z: 6, tilt: -0.05 },
         { t:  0.45, w: 0.82, h: 0.72, z: 1, tilt: 0.04 },
         { t:  0.72, w: 0.75, h: 0.62, z: 0, tilt: 0.05 }
       ];
@@ -550,23 +972,21 @@ export class ThreeFaceRenderer {
         { t:  0.14, w: 0.85, h: 0.72 }, { t:  0.42, w: 0.8, h: 0.65 }
       ];
     } else if (layout === "snaggletooth") {
-      // Crooked row with ONE oversized jutting canine snaggletooth sticking out!
       uSpecs = [
         { t: -0.75, w: 0.82, h: 0.78, z: 0, tilt: -0.12 },
         { t: -0.50, w: 0.88, h: 0.86, z: 1, tilt: 0.08 },
         { t: -0.24, w: 0.96, h: 0.95, z: 2, tilt: -0.06 },
         { t:  0.04, w: 0.94, h: 0.90, z: 2, tilt: 0.09 },
-        { t:  0.32, w: 1.24, h: 1.48, z: 7, tilt: -0.26 }, // BIG crooked snaggletooth!
+        { t:  0.32, w: 1.24, h: 1.48, z: 7, tilt: -0.26 },
         { t:  0.64, w: 0.84, h: 0.76, z: 1, tilt: 0.14 }
       ];
       lSpecs = [
         { t: -0.55, w: 0.85, h: 0.85 },
-        { t: -0.22, w: 1.15, h: 1.32, z: 5, tilt: 0.24 }, // Lower jutting snaggle!
+        { t: -0.22, w: 1.15, h: 1.32, z: 5, tilt: 0.24 },
         { t:  0.12, w: 0.85, h: 0.78 },
         { t:  0.44, w: 0.85, h: 0.80 }
       ];
     } else if (layout === "baby-teeth") {
-      // Tiny widely-spaced baby teeth in prominent pink gums
       uSpecs = [
         { t: -0.60, w: 0.62, h: 0.68, z: 1, tilt: -0.08 },
         { t: -0.16, w: 0.72, h: 0.78, z: 2, tilt: 0.05 },
@@ -578,7 +998,6 @@ export class ThreeFaceRenderer {
         { t:  0.22, w: 0.62, h: 0.70 }
       ];
     } else if (layout === "huge-chompers") {
-      // Giant wall-to-wall oversized blocky dentures
       for (let i = 0; i < 8; i++) {
         const t = ((i + 0.5) / 8) * 2 - 1;
         uSpecs.push({ t: t * 0.92, w: 1.18, h: 1.28, z: 4, tilt: hash1(i, 9) * 0.05 });
@@ -588,12 +1007,10 @@ export class ThreeFaceRenderer {
         lSpecs.push({ t: t * 0.88, w: 1.12, h: 1.12, z: 2 });
       }
     } else if (layout === "missing-front") {
-      // Big hilarious gap where the 2 center front teeth are knocked out!
       uSpecs = [
         { t: -0.80, w: 0.88, h: 0.88, z: 1, tilt: -0.06 },
         { t: -0.56, w: 0.94, h: 0.96, z: 2, tilt: -0.04 },
         { t: -0.34, w: 0.96, h: 1.02, z: 2, tilt: 0.06 },
-        // Center -0.15 .. +0.15 completely MISSING!
         { t:  0.34, w: 0.96, h: 1.02, z: 2, tilt: -0.06 },
         { t:  0.56, w: 0.94, h: 0.96, z: 2, tilt: 0.04 },
         { t:  0.80, w: 0.88, h: 0.88, z: 1, tilt: 0.06 }
@@ -603,141 +1020,187 @@ export class ThreeFaceRenderer {
         lSpecs.push({ t: t * 0.82, w: 0.88, h: 0.82 });
       }
     } else if (layout === "overbite") {
-      // Dramatic forward-jutting upper arch over recessed small lower teeth
-      for (let i = 0; i < 8; i++) {
-        const t = ((i + 0.5) / 8) * 2 - 1;
-        const centerBoost = 1.0 + (1 - Math.abs(t)) * 0.30;
-        uSpecs.push({ t: t * 0.90, w: 1.05, h: 1.18 * centerBoost, z: 7, tilt: hash1(i, 19) * 0.08, pitch: 0.24 });
+      for (let i = 0; i < 7; i++) {
+        const t = ((i + 0.5) / 7) * 2 - 1;
+        uSpecs.push({ t: t * 0.88, w: 1.08, h: 1.38, z: 9, tilt: hash1(i, 12) * 0.06 });
       }
-      for (let i = 0; i < 6; i++) {
-        const t = ((i + 0.5) / 6) * 2 - 1;
-        lSpecs.push({ t: t * 0.72, w: 0.76, h: 0.65, z: -2 });
+      for (let i = 0; i < 5; i++) {
+        const t = ((i + 0.5) / 5) * 2 - 1;
+        lSpecs.push({ t: t * 0.72, w: 0.76, h: 0.62, z: -2 });
       }
     } else if (layout === "gap-tooth") {
-      // Classic wide diastema gap right between the 2 front incisors
       uSpecs = [
-        { t: -0.82, w: 0.85, h: 0.85, z: 1 },
-        { t: -0.58, w: 0.92, h: 0.95, z: 2 },
-        { t: -0.34, w: 0.96, h: 1.00, z: 2 },
-        { t: -0.17, w: 1.04, h: 1.08, z: 3, tilt: -0.05 }, // Left of center gap
-        { t:  0.17, w: 1.04, h: 1.08, z: 3, tilt:  0.05 }, // Right of center gap
-        { t:  0.34, w: 0.96, h: 1.00, z: 2 },
-        { t:  0.58, w: 0.92, h: 0.95, z: 2 },
-        { t:  0.82, w: 0.85, h: 0.85, z: 1 }
+        { t: -0.78, w: 0.88, h: 0.88, z: 1, tilt: -0.06 },
+        { t: -0.52, w: 0.94, h: 0.96, z: 2, tilt: -0.04 },
+        { t: -0.24, w: 1.10, h: 1.16, z: 3, tilt: 0.04 },
+        { t:  0.24, w: 1.10, h: 1.16, z: 3, tilt: -0.04 },
+        { t:  0.52, w: 0.94, h: 0.96, z: 2, tilt: 0.04 },
+        { t:  0.78, w: 0.88, h: 0.88, z: 1, tilt: 0.06 }
       ];
       for (let i = 0; i < 6; i++) {
         const t = ((i + 0.5) / 6) * 2 - 1;
-        lSpecs.push({ t: t * 0.80, w: 0.86, h: 0.82 });
+        lSpecs.push({ t: t * 0.82, w: 0.88, h: 0.82 });
       }
     } else {
-      // "full-row" or "braces"
+      // braces or full-row
       const uCount = isBraces ? 8 : (mCfg.upperTeethCount || 8);
-      const lCount = isBraces ? 6 : (mCfg.lowerTeethCount || 6);
       for (let i = 0; i < uCount; i++) {
         const t = ((i + 0.5) / uCount) * 2 - 1;
-        uSpecs.push({
-          t: t * 0.88,
-          w: 0.95 * (1.12 - Math.abs(t) * 0.24),
-          h: 1.0 * (1.0 - t * t * 0.18),
-          z: 2,
-          tilt: hash1(i, 31) * crook * 0.24
-        });
+        uSpecs.push({ t: t * 0.88, w: 1.0, h: isBraces ? 1.04 : 1.0, z: 2, tilt: hash1(i, 5) * 0.06 });
       }
+      const lCount = mCfg.lowerTeethCount || 6;
       for (let i = 0; i < lCount; i++) {
         const t = ((i + 0.5) / lCount) * 2 - 1;
-        lSpecs.push({
-          t: t * 0.82,
-          w: 0.88 * (1.08 - Math.abs(t) * 0.20),
-          h: 0.88 * (1.0 - t * t * 0.16)
-        });
+        lSpecs.push({ t: t * 0.82, w: 0.92, h: 0.86 });
       }
     }
 
-    const uArcW = mouthW * 0.78;
-    const baseCellW = uArcW / Math.max(6, uSpecs.length);
-    const baseUToothH = clamp(mouthW * 0.165, halfH * 0.50, halfH * 0.96);
+    const pickGeo = (kind) => (kind === "fang" ? this.fangGeo : kind === "shark" ? this.sharkGeo : this.toothGeo);
+    const pickMat = (kind) => (kind === "gold" ? mouthRig.goldMat : kind === "rotten" ? mouthRig.rottenMat : mouthRig.toothMat);
 
-    mouthRig.upperTeeth.forEach((mesh, idx) => {
-      const br = mouthRig.upperBrackets[idx];
-      if (idx >= uSpecs.length) {
-        mesh.visible = false;
+    const baseW = (halfW * 1.56) / 7.2;
+    const baseH = halfH * 0.86;
+    const crooked = mCfg.crookedness || 0.16;
+
+    // Position primary upper teeth
+    for (let i = 0; i < mouthRig.upperTeeth.length; i++) {
+      const m = mouthRig.upperTeeth[i];
+      const br = mouthRig.upperBrackets[i];
+      if (i >= uSpecs.length) {
+        m.visible = false;
         br.visible = false;
-        return;
+        continue;
       }
-      const sp = uSpecs[idx];
-      mesh.visible = true;
+      const sp = uSpecs[i];
+      m.visible = true;
+      m.geometry = pickGeo(sp.geo);
+      m.material = pickMat(sp.mat);
+      const t = sp.t;
+      const archCurve = (1 - t * t) * halfH * 0.14;
+      const tw = baseW * sp.w;
+      const th = baseH * sp.h;
+      const x = t * halfW * 0.78;
+      const y = halfH * (isOverbite ? 0.42 : 0.50) - th * 0.5 + archCurve + hash1(i, 3) * crooked * halfH * 0.08;
+      const z = 3.5 + (sp.z || 0) + (1 - t * t) * 3.5;
+
+      m.position.set(x, y, z);
+      m.scale.set(tw, th, tw * 0.82);
+      m.rotation.set(isOverbite ? -0.22 : 0, t * 0.25, (sp.tilt || 0) + hash1(i, 11) * crooked * 0.22);
       br.visible = isBraces;
+    }
 
-      const norm = Math.abs(sp.t);
-      const tw = baseCellW * (sp.w || 1.0);
-      const th = baseUToothH * (sp.h || 1.0) * (1 + hash1(idx, 13) * crook * 0.18);
-      const x = sp.t * uArcW * 0.5;
-      const y = halfH * (isOverbite ? 0.52 : 0.58) - th * 0.44 + norm * norm * halfH * 0.15;
-      const z = (1 - norm * norm) * halfH * 0.18 + (sp.z || 2);
+    // Position inner double-row upper teeth
+    for (let i = 0; i < mouthRig.upperTeeth2.length; i++) {
+      const m = mouthRig.upperTeeth2[i];
+      if (i >= uSpecs2.length) {
+        m.visible = false;
+        continue;
+      }
+      const sp = uSpecs2[i];
+      m.visible = true;
+      m.geometry = pickGeo(sp.geo);
+      m.material = pickMat(sp.mat);
+      const t = sp.t;
+      const tw = baseW * sp.w;
+      const th = baseH * sp.h;
+      const x = t * halfW * 0.74;
+      const y = halfH * (0.48 + (sp.yOff || 0)) - th * 0.5;
+      m.position.set(x, y, sp.z || 0);
+      m.scale.set(tw, th, tw * 0.78);
+      m.rotation.set(0, t * 0.22, sp.tilt || 0);
+    }
 
-      mesh.position.set(x, y, z);
-      mesh.scale.set(tw, th, tw * 0.70);
-      mesh.rotation.set(sp.pitch || 0.08, sp.t * 0.40, sp.tilt || 0);
-    });
-
-    // Show & position metallic archwire for braces!
+    // Braces archwire
     mouthRig.archWire.visible = isBraces;
     if (isBraces) {
-      mouthRig.archWire.position.set(0, halfH * 0.58 - baseUToothH * 0.46, halfH * 0.22 + 5.5);
-      mouthRig.archWire.scale.set(baseUToothH * 0.55, uArcW * 0.92, baseUToothH * 0.55);
+      mouthRig.archWire.position.set(0, halfH * 0.10, 9.5);
+      mouthRig.archWire.scale.set(halfH * 0.55, halfW * 1.48, halfH * 0.55);
     }
 
-    const lArcW = mouthW * 0.72;
-    const baseLCellW = lArcW / Math.max(6, lSpecs.length);
-    const baseLToothH = clamp(mouthW * 0.13, halfH * 0.34, halfH * 0.76) * lowerReveal;
-
-    mouthRig.lowerTeeth.forEach((mesh, idx) => {
-      if (idx >= lSpecs.length) {
-        mesh.visible = false;
-        return;
+    // Position primary lower teeth (hidden when tongue is out so real tongue or 3D Fuggler tongue shows cleanly!)
+    for (let i = 0; i < mouthRig.lowerTeeth.length; i++) {
+      const m = mouthRig.lowerTeeth[i];
+      if (tongueOut || i >= lSpecs.length) {
+        m.visible = false;
+        continue;
       }
-      const sp = lSpecs[idx];
-      mesh.visible = true;
-      const norm = Math.abs(sp.t);
-      const tw = baseLCellW * (sp.w || 1.0);
-      const th = baseLToothH * (sp.h || 1.0);
-      const x = sp.t * lArcW * 0.5;
-      const y = -halfH * 0.62 + th * 0.40 - norm * norm * halfH * 0.12;
-      const z = (1 - norm * norm) * halfH * 0.14 + (sp.z || 0);
+      const sp = lSpecs[i];
+      m.visible = true;
+      m.geometry = pickGeo(sp.geo);
+      m.material = pickMat(sp.mat);
+      const t = sp.t;
+      const tw = baseW * sp.w * 0.92;
+      const th = baseH * sp.h * 0.76 * lowerReveal;
+      const x = t * halfW * 0.74;
+      const y = -halfH * 0.54 + th * 0.42 - (1 - t * t) * halfH * 0.08;
+      const z = 2.0 + (sp.z || 0) + (1 - t * t) * 2.5;
+      const flipPoint = (sp.geo === "fang" || sp.geo === "shark") ? Math.PI : 0;
 
-      mesh.position.set(x, y, z);
-      mesh.scale.set(tw, th, tw * 0.66);
-      mesh.rotation.set(-0.08, sp.t * 0.36, sp.tilt || (hash1(idx, 59) * crook * 0.20));
-    });
+      m.position.set(x, y, z);
+      m.scale.set(tw, th, tw * 0.76);
+      m.rotation.set(flipPoint, t * 0.20, (sp.tilt || 0) + hash1(i, 23) * crooked * 0.20);
+    }
+
+    // Position inner double-row lower teeth
+    for (let i = 0; i < mouthRig.lowerTeeth2.length; i++) {
+      const m = mouthRig.lowerTeeth2[i];
+      if (tongueOut || i >= lSpecs2.length) {
+        m.visible = false;
+        continue;
+      }
+      const sp = lSpecs2[i];
+      m.visible = true;
+      m.geometry = pickGeo(sp.geo);
+      m.material = pickMat(sp.mat);
+      const t = sp.t;
+      const tw = baseW * sp.w * 0.88;
+      const th = baseH * sp.h * 0.72 * lowerReveal;
+      const x = t * halfW * 0.68;
+      const y = -halfH * (0.52 - (sp.yOff || 0)) + th * 0.40;
+      m.position.set(x, y, sp.z || 0);
+      m.scale.set(tw, th, tw * 0.72);
+      m.rotation.set(0, t * 0.18, sp.tilt || 0);
+    }
+  }
+
+  positionHorn(hornRig, lm, toScreen, headAngle) {
+    const fTop = toScreen(lm[10]);
+    const browMid = toScreen(lm[9]);
+    const lTemple = toScreen(lm[234]);
+    const rTemple = toScreen(lm[454]);
+    const faceW = Math.max(80, Math.hypot(rTemple.x - lTemple.x, rTemple.y - lTemple.y));
+
+    const cx = fTop.x * 0.68 + browMid.x * 0.32;
+    const cy = fTop.y * 0.68 + browMid.y * 0.32;
+    const hornRadius = faceW * 0.108;
+
+    hornRig.group.position.set(cx, -cy, 36);
+    hornRig.group.rotation.z = -headAngle;
+    hornRig.group.scale.set(hornRadius, hornRadius, hornRadius);
   }
 
   positionHairPiece(hairMesh, hairMat, hairCfg, lm, toScreen, headAngle, sceneLighting) {
-    const crown = toScreen(lm[10]);
+    const fTop = toScreen(lm[10]);
     const chin = toScreen(lm[152]);
-    const lSide = toScreen(lm[234]);
-    const rSide = toScreen(lm[454]);
+    const lTemple = toScreen(lm[234]);
+    const rTemple = toScreen(lm[454]);
+    const faceW = Math.max(80, Math.hypot(rTemple.x - lTemple.x, rTemple.y - lTemple.y));
+    const faceH = Math.max(100, Math.hypot(chin.x - fTop.x, chin.y - fTop.y));
 
-    const faceH = Math.max(60, Math.hypot(chin.x - crown.x, chin.y - crown.y));
-    const faceW = Math.max(60, Math.hypot(rSide.x - lSide.x, rSide.y - lSide.y));
-    const ux = Math.sin(headAngle);
-    const uy = -Math.cos(headAngle);
+    const upX = Math.sin(headAngle);
+    const upY = -Math.cos(headAngle);
 
-    // Match hair brightness & color temperature to live scene lighting!
-    if (sceneLighting) {
-      const b = clamp(sceneLighting.brightness * 0.96, 0.68, 1.25);
-      hairMat.color.setRGB(
-        clamp(sceneLighting.tint[0] * b, 0, 1.15),
-        clamp(sceneLighting.tint[1] * b, 0, 1.15),
-        clamp(sceneLighting.tint[2] * b, 0, 1.15)
-      );
-    }
-
-    let sizeW = faceW * 1.35;
+    let sizeW = faceW * 1.45;
     let sizeH = faceH * 1.15;
-    let lift = faceH * 0.30;
-    let z = 30;
+    let lift = faceH * 0.25;
+    let z = 25;
 
-    if (hairCfg.type === "mohawk") {
+    if (hairCfg.type === "unicorn-ears") {
+      sizeW = faceW * 1.56;
+      sizeH = faceH * 0.96;
+      lift = faceH * 0.30;
+      z = 16;
+    } else if (hairCfg.type === "mohawk") {
       sizeW = faceW * 1.12;
       sizeH = faceH * 1.22;
       lift = faceH * 0.50;
@@ -765,128 +1228,110 @@ export class ThreeFaceRenderer {
       lift = faceH * 0.06;
       z = 18;
     } else if (hairCfg.type === "bowl-cut") {
-      sizeW = faceW * 1.56;
-      sizeH = faceH * 1.24;
-      lift = faceH * 0.10;
-      z = 36;
+      sizeW = faceW * 1.50;
+      sizeH = faceH * 1.05;
+      lift = faceH * 0.14;
+      z = 34;
     }
 
-    hairMesh.position.set(crown.x + ux * lift, -(crown.y + uy * lift), z);
+    hairMesh.position.set(fTop.x + upX * lift, -(fTop.y + upY * lift), z);
     hairMesh.rotation.z = -headAngle;
     hairMesh.scale.set(sizeW, sizeH, 1);
+
+    const b = clamp((sceneLighting.brightness || 0.55) * 1.35 + 0.25, 0.55, 1.05);
+    const tint = sceneLighting.tint || [1, 1, 1];
+    hairMat.color.setRGB(
+      clamp(b * tint[0], 0.4, 1.05),
+      clamp(b * tint[1], 0.4, 1.05),
+      clamp(b * tint[2], 0.4, 1.05)
+    );
   }
 
-  render(stageCtx, stageW, stageH, faceDataList, variant, warper, controls, sceneLighting) {
-    this.resize(stageW, stageH);
+  render(stageCtx, stageW, stageH, faces, variant, warper, controls, sceneLighting) {
     this.configureVariant(variant);
     this.updateLighting(sceneLighting);
 
     const aspect = stageW / Math.max(1, stageH);
-    const toScreen = (lm) => {
-      const warped = warper.mapPointForward(lm.x, lm.y, controls, aspect);
-      return { x: warped.x * stageW, y: warped.y * stageH };
-    };
-
     const eCfg = variant.eyes;
     const mCfg = variant.mouth;
 
-    for (let f = 0; f < this.faceRigs.length; f++) {
-      const rig = this.faceRigs[f];
-      const face = faceDataList[f];
-      if (!face) {
+    for (let fi = 0; fi < this.faceRigs.length; fi++) {
+      const rig = this.faceRigs[fi];
+      if (fi >= faces.length) {
         rig.root.visible = false;
+        this.tongueScores[fi] = 0;
         continue;
       }
+
       rig.root.visible = true;
-
+      const face = faces[fi];
       const lm = face.landmarks;
-      const bs = face.blendshapes;
+      const bs = face.blendshapes || {};
 
-      const lOut = toScreen(lm[33]);
-      const lIn = toScreen(lm[133]);
-      const lTop = toScreen(lm[159]);
-      const lBot = toScreen(lm[145]);
+      const toScreen = (pt) => {
+        const w = warper.mapPointForward(pt.x, pt.y, controls, aspect);
+        return { x: w.x * stageW, y: w.y * stageH };
+      };
 
-      const rIn = toScreen(lm[362]);
-      const rOut = toScreen(lm[263]);
-      const rTop = toScreen(lm[386]);
-      const rBot = toScreen(lm[374]);
+      const rawL = toScreen(lm[33]);
+      const rawR = toScreen(lm[263]);
+      const leftEyeFirst = rawL.x <= rawR.x;
 
-      const lCx = (lOut.x + lIn.x + lTop.x + lBot.x) * 0.25;
-      const lCy = (lOut.y + lIn.y + lTop.y + lBot.y) * 0.25;
-      const rCx = (rOut.x + rIn.x + rTop.x + rBot.x) * 0.25;
-      const rCy = (rOut.y + rIn.y + rTop.y + rBot.y) * 0.25;
+      const lOuter = toScreen(lm[leftEyeFirst ? 33 : 263]);
+      const lInner = toScreen(lm[leftEyeFirst ? 133 : 362]);
+      const rInner = toScreen(lm[leftEyeFirst ? 362 : 133]);
+      const rOuter = toScreen(lm[leftEyeFirst ? 263 : 33]);
 
-      const leftScreenEye = lCx <= rCx ? { x: lCx, y: lCy } : { x: rCx, y: rCy };
-      const rightScreenEye = lCx <= rCx ? { x: rCx, y: rCy } : { x: lCx, y: lCy };
-      const headAngle = Math.atan2(rightScreenEye.y - leftScreenEye.y, rightScreenEye.x - leftScreenEye.x);
+      const lCx = (lOuter.x + lInner.x) * 0.5;
+      const lCy = (lOuter.y + lInner.y) * 0.5;
+      const rCx = (rOuter.x + rInner.x) * 0.5;
+      const rCy = (rOuter.y + rInner.y) * 0.5;
 
-      const lEyeW = Math.hypot(lIn.x - lOut.x, lIn.y - lOut.y);
-      const rEyeW = Math.hypot(rOut.x - rIn.x, rOut.y - rIn.y);
-      const baseEyeR = Math.max(12, (lEyeW + rEyeW) * 0.27);
+      const eyeSpan = Math.max(20, Math.hypot(rCx - lCx, rCy - lCy));
+      const headAngle = Math.atan2(rCy - lCy, rCx - lCx);
 
-      const browPt = toScreen(lm[105]);
-      const skinRGB = sampleCanvasSkinRGB(stageCtx, browPt.x, browPt.y, stageW, stageH);
+      const baseEyeR = eyeSpan * 0.34;
+      const lR = baseEyeR * (eCfg.leftScale || 1.1);
+      const rR = baseEyeR * (eCfg.rightScale || 1.1);
 
+      const lBrowPt = toScreen(lm[leftEyeFirst ? 105 : 334]);
+      const rBrowPt = toScreen(lm[leftEyeFirst ? 334 : 105]);
+      const lSkin = sampleCanvasSkinRGB(stageCtx, lBrowPt.x, lBrowPt.y, stageW, stageH);
+      const rSkin = sampleCanvasSkinRGB(stageCtx, rBrowPt.x, rBrowPt.y, stageW, stageH);
+
+      const gazeXBase = ((bs.eyeLookOutLeft || 0) - (bs.eyeLookInLeft || 0)) * 0.38;
+      const gazeYBase = ((bs.eyeLookDownLeft || 0) - (bs.eyeLookUpLeft || 0)) * 0.28;
       const blinkL = bs.eyeBlinkLeft || 0;
       const blinkR = bs.eyeBlinkRight || 0;
-      const lookX = ((bs.eyeLookOutLeft || 0) - (bs.eyeLookInLeft || 0)) * 0.45;
-      const lookY = ((bs.eyeLookDownLeft || 0) - (bs.eyeLookUpLeft || 0)) * 0.35;
 
-      const lRad = baseEyeR * eCfg.leftScale;
-      const rRad = baseEyeR * eCfg.rightScale;
+      const isButtons = eCfg.type === "buttons";
+      const lb = eCfg.leftGazeBias || { x: 0, y: 0 };
+      const rb = eCfg.rightGazeBias || { x: 0, y: 0 };
 
-      rig.leftEye.group.position.set(lCx, -lCy, 40);
-      rig.leftEye.group.rotation.z = -headAngle;
-      rig.leftEye.group.scale.set(lRad * 1.08, lRad * 0.96, lRad);
-      if (eCfg.type !== "buttons") {
-        const gx = clamp(lookX + (eCfg.leftGazeBias?.x || 0), -0.35, 0.35);
-        const gy = clamp(lookY + (eCfg.leftGazeBias?.y || 0), -0.30, 0.30);
-        rig.leftEye.ballPivot.rotation.set(gy * 0.85, gx * 0.95, 0);
-        const droopL = clamp((eCfg.droopLeft || 0.25) + blinkL * (1.0 - (eCfg.droopLeft || 0.25)), 0.08, 1.02);
-        rig.leftEye.upperLidPivot.rotation.x = -0.78 + droopL * 1.45;
-        rig.leftEye.lidMat.color.setRGB(skinRGB[0] * 0.72, skinRGB[1] * 0.72, skinRGB[2] * 0.72);
-      } else {
-        rig.leftEye.buttonMesh.rotation.set(0.08, -0.10, 0.15);
-      }
+      this.positionEye(rig.leftEye, lCx, lCy, lR, headAngle, gazeXBase + lb.x, gazeYBase + lb.y, blinkL, eCfg.droopLeft || 0.28, lSkin, isButtons, eCfg.lidColor);
+      this.positionEye(rig.rightEye, rCx, rCy, rR, headAngle, gazeXBase + rb.x, gazeYBase + rb.y, blinkR, eCfg.droopRight || 0.28, rSkin, isButtons, eCfg.lidColor);
 
-      rig.rightEye.group.position.set(rCx, -rCy, 40);
-      rig.rightEye.group.rotation.z = -headAngle;
-      rig.rightEye.group.scale.set(rRad * 1.08, rRad * 0.96, rRad);
-      if (eCfg.type !== "buttons") {
-        const gx = clamp(lookX + (eCfg.rightGazeBias?.x || 0), -0.35, 0.35);
-        const gy = clamp(lookY + (eCfg.rightGazeBias?.y || 0), -0.30, 0.30);
-        rig.rightEye.ballPivot.rotation.set(gy * 0.85, gx * 0.95, 0);
-        const droopR = clamp((eCfg.droopRight || 0.35) + blinkR * (1.0 - (eCfg.droopRight || 0.35)), 0.08, 1.02);
-        rig.rightEye.upperLidPivot.rotation.x = -0.78 + droopR * 1.45;
-        rig.rightEye.lidMat.color.setRGB(skinRGB[0] * 0.72, skinRGB[1] * 0.72, skinRGB[2] * 0.72);
-      } else {
-        rig.rightEye.buttonMesh.rotation.set(-0.06, 0.12, -0.22);
-      }
-
-      if (rig.glasses.group.visible) {
-        const midX = (lCx + rCx) * 0.5;
-        const midY = (lCy + rCy) * 0.5;
-        const eyeDist = Math.hypot(rCx - lCx, rCy - lCy);
-        const lensR = Math.max(lRad, rRad) * 1.24;
-
-        rig.glasses.group.position.set(midX, -midY, 95);
+      if (eCfg.type === "glasses-doll") {
+        const gMidX = (lCx + rCx) * 0.5;
+        const gMidY = (lCy + rCy) * 0.5;
+        const lensR = (lR + rR) * 0.62;
+        rig.glasses.group.position.set(gMidX, -gMidY, 45);
         rig.glasses.group.rotation.z = -headAngle;
-
-        const halfSpan = eyeDist * 0.5;
-        rig.glasses.leftRim.position.set(-halfSpan, 0, 0);
-        rig.glasses.leftRim.scale.set(lensR, lensR, lensR * 0.6);
-        rig.glasses.leftLens.position.set(-halfSpan, 0, -1);
+        rig.glasses.leftRim.position.set(-eyeSpan * 0.5, 0, 0);
+        rig.glasses.leftRim.scale.set(lensR, lensR, lensR);
+        rig.glasses.leftLens.position.set(-eyeSpan * 0.5, 0, -2);
         rig.glasses.leftLens.scale.set(lensR, lensR, 1);
-
-        rig.glasses.rightRim.position.set(halfSpan, 0, 0);
-        rig.glasses.rightRim.scale.set(lensR, lensR, lensR * 0.6);
-        rig.glasses.rightLens.position.set(halfSpan, 0, -1);
+        rig.glasses.rightRim.position.set(eyeSpan * 0.5, 0, 0);
+        rig.glasses.rightRim.scale.set(lensR, lensR, lensR);
+        rig.glasses.rightLens.position.set(eyeSpan * 0.5, 0, -2);
         rig.glasses.rightLens.scale.set(lensR, lensR, 1);
-
-        const bridgeLen = Math.max(4, eyeDist - lensR * 1.85);
+        const bridgeW = Math.max(4, eyeSpan - lensR * 1.9);
         rig.glasses.bridge.position.set(0, lensR * 0.08, 0);
-        rig.glasses.bridge.scale.set(lensR * 0.6, bridgeLen, lensR * 0.6);
+        rig.glasses.bridge.scale.set(lensR * 0.35, bridgeW, lensR * 0.35);
+      }
+
+      if (variant.horn && variant.horn.enabled) {
+        this.positionHorn(rig.horn, lm, toScreen, headAngle);
       }
 
       const mA = toScreen(lm[61]);
@@ -898,6 +1343,10 @@ export class ThreeFaceRenderer {
       const lipSamplePt = toScreen(lm[17]);
       const lipSkinRGB = sampleCanvasSkinRGB(stageCtx, lipSamplePt.x, lipSamplePt.y, stageW, stageH);
 
+      // Detect tongue out (blendshape + pink tongue pixel detector)
+      const tongueScore = this.detectTongueOut(stageCtx, stageW, stageH, lm, toScreen, bs, this.tongueScores[fi] || 0);
+      this.tongueScores[fi] = tongueScore;
+
       const mCx = (mLeft.x + mRight.x) * 0.5;
       const mCy = (mTop.y + mBot.y) * 0.5;
       const realMouthW = Math.max(26, Math.hypot(mRight.x - mLeft.x, mRight.y - mLeft.y));
@@ -908,7 +1357,7 @@ export class ThreeFaceRenderer {
       const openRatio = mCfg.minOpenRatio + jawOpen * (mCfg.maxOpenRatio - mCfg.minOpenRatio);
       const openH = mouthW * openRatio;
 
-      this.positionMouth(rig.mouth, mCx, mCy, mouthW, openH, mouthAngle, jawOpen, mCfg, lipSkinRGB);
+      this.positionMouth(rig.mouth, mCx, mCy, mouthW, openH, mouthAngle, jawOpen, mCfg, lipSkinRGB, tongueScore);
 
       if (variant.hair && rig.hairMesh.visible) {
         this.positionHairPiece(rig.hairMesh, rig.hairMat, variant.hair, lm, toScreen, headAngle, sceneLighting);
@@ -923,7 +1372,7 @@ export function extractSmoothBlendshapes(rawBlendshapes, prev = {}) {
   const names = [
     "eyeBlinkLeft", "eyeBlinkRight",
     "eyeLookInLeft", "eyeLookOutLeft", "eyeLookUpLeft", "eyeLookDownLeft",
-    "jawOpen", "mouthSmileLeft", "mouthSmileRight"
+    "jawOpen", "mouthSmileLeft", "mouthSmileRight", "tongueOut"
   ];
   const out = {};
   const alpha = 0.45;

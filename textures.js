@@ -445,3 +445,167 @@ export function createFeatheredCavityTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createUnicornHornTexture() {
+  const s = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext("2d");
+
+  // Pearlescent soft pink-to-cream base gradient
+  const bg = ctx.createLinearGradient(0, s, 0, 0);
+  bg.addColorStop(0.0, "#e878b5");
+  bg.addColorStop(0.35, "#f7a8d4");
+  bg.addColorStop(0.7, "#ffd4ec");
+  bg.addColorStop(1.0, "#fff0f8");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, s, s);
+
+  // Diagonal glossy spiral candy/pearl bands
+  for (let i = -4; i < 12; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, i * 64);
+    ctx.lineTo(s, (i - 2.5) * 64);
+    ctx.strokeStyle = "rgba(210, 68, 145, 0.34)";
+    ctx.lineWidth = 18;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, i * 64 + 14);
+    ctx.lineTo(s, (i - 2.5) * 64 + 14);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  }
+
+  // Subtle pearlescent shimmer speckles
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,150,210,0.18)";
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+export function createFuzzyEyeRimTexture(baseHex = "#d38be2") {
+  const s = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext("2d");
+  const cx = s / 2;
+  const cy = s / 2;
+
+  // Soft plush radial base
+  const g = ctx.createRadialGradient(cx, cy, s * 0.24, cx, cy, s * 0.50);
+  g.addColorStop(0.0, "rgba(0,0,0,0)");
+  g.addColorStop(0.56, "rgba(0,0,0,0)");
+  g.addColorStop(0.64, baseHex);
+  g.addColorStop(0.84, baseHex);
+  g.addColorStop(1.0, "rgba(211, 139, 226, 0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  // Soft velvety plush pile dots + subtle fuzzy halo (no spiky lines)
+  for (let i = 0; i < 650; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = s * (0.33 + Math.random() * 0.12);
+    const px = cx + Math.cos(a) * r;
+    const py = cy + Math.sin(a) * r;
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255, 232, 255, 0.24)" : "rgba(148, 72, 168, 0.22)";
+    ctx.beginPath();
+    ctx.arc(px, py, 1.4 + Math.random() * 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle stitched seam dashes around rim
+  ctx.save();
+  ctx.strokeStyle = "rgba(120, 52, 140, 0.55)";
+  ctx.lineWidth = 2.2;
+  ctx.setLineDash([7, 6]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, s * 0.41, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createRottenToothTexture() {
+  const s = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext("2d");
+
+  const g = ctx.createLinearGradient(0, 0, 0, s);
+  g.addColorStop(0.0, "#755828");
+  g.addColorStop(0.28, "#b69848");
+  g.addColorStop(0.75, "#ccb874");
+  g.addColorStop(1.0, "#9c8242");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  // Dark mottled stains & cavities
+  for (let i = 0; i < 45; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    const r = 6 + Math.random() * 24;
+    const rg = ctx.createRadialGradient(x, y, 1, x, y, r);
+    rg.addColorStop(0, "rgba(48, 30, 10, 0.52)");
+    rg.addColorStop(1, "rgba(48, 30, 10, 0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createWetTongueTexture() {
+  const s = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext("2d");
+
+  const g = ctx.createLinearGradient(0, 0, 0, s);
+  g.addColorStop(0.0, "#a8364e");
+  g.addColorStop(0.35, "#e0627c");
+  g.addColorStop(0.82, "#f07c94");
+  g.addColorStop(1.0, "#d95b76");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+
+  // Center tongue crease
+  const crease = ctx.createLinearGradient(s * 0.44, 0, s * 0.56, 0);
+  crease.addColorStop(0, "rgba(120, 28, 46, 0)");
+  crease.addColorStop(0.5, "rgba(120, 28, 46, 0.42)");
+  crease.addColorStop(1, "rgba(120, 28, 46, 0)");
+  ctx.fillStyle = crease;
+  ctx.fillRect(s * 0.44, 0, s * 0.12, s * 0.85);
+
+  // Subtle taste-bud papillae micro-texture
+  for (let i = 0; i < 1200; i++) {
+    const x = Math.random() * s;
+    const y = Math.random() * s;
+    ctx.fillStyle = i % 3 === 0 ? "rgba(255, 210, 220, 0.18)" : "rgba(145, 38, 60, 0.14)";
+    ctx.beginPath();
+    ctx.arc(x, y, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

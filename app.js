@@ -498,6 +498,7 @@ window.__monsterBooth = {
     filterEnabled,
     furColorEnabled,
     hairSegmenterReady: Boolean(hairSegmenter),
+      tongueScore: threeRenderer ? threeRenderer.getLastTongueScore() : 0,
     facingMode,
     variant: VARIANTS[activeVariantIndex].id,
     variants: VARIANTS.map((v) => v.id),

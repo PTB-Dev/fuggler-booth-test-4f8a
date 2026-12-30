@@ -1,7 +1,7 @@
 /**
  * Monster Booth (Fuggler-Style 3D AR Face Filter)
- * - MediaPipe FaceLandmarker + ImageSegmenter (hair_segmenter for realistic bald scalp)
- * - WebGL Gaussian Face Warp + Bald Scalp Shader + Optional Plush Fur Shader
+ * - MediaPipe FaceLandmarker + ImageSegmenter (selfie_multiclass for person-clamped plush fur)
+ * - WebGL Boxy Fuggler Head Warp + Directional Plush Fur Shader
  * - Three.js 3D PBR Overlays (lit 3D glass doll eyes, 3D buttons, 3D glasses,
  *   8 distinct 3D teeth sets with soft-blended lips, 7 photoreal funny hair pieces)
  * - Clear "Fur Color" on/off toggle so every look works on natural skin OR colored plush fur
@@ -12,9 +12,9 @@ import {
   ImageSegmenter,
   FilesetResolver
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
-import { VARIANTS } from "./variants.js";
-import { FaceWarper } from "./warp.js";
-import { ThreeFaceRenderer, extractSmoothBlendshapes } from "./threeRenderer.js";
+import { VARIANTS } from "./variants.js?v=7";
+import { FaceWarper } from "./warp.js?v=7";
+import { ThreeFaceRenderer, extractSmoothBlendshapes } from "./threeRenderer.js?v=7";
 
 const WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm";
 const FACE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -220,7 +220,7 @@ async function initTrackers() {
         hairOpts.baseOptions.delegate = "CPU";
         hairSegmenter = await ImageSegmenter.createFromOptions(filesetResolver, hairOpts);
       } catch (err) {
-        console.warn("Hair segmenter unavailable, falling back to skull dome only:", err);
+        console.warn("Multiclass segmenter unavailable:", err);
       }
     }
   }
@@ -329,8 +329,8 @@ function renderLoop() {
     }
   }
 
-  // Run MediaPipe hair segmentation when Bald is active (throttled ~15fps for silky mobile performance)
-  if (filterEnabled && (variant.bald || furColorEnabled) && hairSegmenter && nowMs - lastHairSegTime > 65) {
+  // Run MediaPipe multiclass person segmentation when Fur is active (throttled ~15fps for mobile)
+  if (filterEnabled && furColorEnabled && hairSegmenter && nowMs - lastHairSegTime > 65) {
     lastHairSegTime = nowMs;
     try {
       hairSegmenter.segmentForVideo(video, nowMs, (segRes) => {
@@ -371,13 +371,8 @@ function renderLoop() {
     warper.updateSkinMask(faceLandmarksList, controls, aspect, variant.warp);
   }
 
-  const needDome = hasFaces && (variant.bald || Boolean(furOpts));
-  const baldOpts = needDome
-    ? { enabled: Boolean(variant.bald), dome: warper.computeSkullDome(faceLandmarksList, controls, aspect) }
-    : null;
-
-  // 1. Render warped + optional bald scalp + optional plush fur via WebGL
-  warper.render(video, crop, mirror, controls, furOpts, baldOpts);
+  // 1. Render boxy warped face + optional person-clamped plush fur via WebGL
+  warper.render(video, crop, mirror, controls, furOpts);
 
   // 2. Blit onto 2D stage canvas
   ctx.drawImage(warper.canvas, 0, 0, sw, sh);

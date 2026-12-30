@@ -188,165 +188,6 @@ function createWetTongueGeometry() {
 }
 
 
-/**
- * 3D Boxy Fuggler Bald Skull-Cap Mesh:
- * Flat top, squared-off top corners, smooth 3D forehead/temple curvature,
- * and subtle ambient-occlusion darkening at the left/right temple edges.
- */
-function createBoxySkullCapGeometry() {
-  const segX = 44;
-  const segY = 32;
-  const positions = [];
-  const uvs = [];
-  const colors = [];
-  const indices = [];
-
-  const smoothstep = (e0, e1, x) => {
-    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-    return t * t * (3 - 2 * t);
-  };
-
-  for (let iy = 0; iy <= segY; iy++) {
-    const v = iy / segY; // 0 = lower forehead (blend edge), 1 = flat boxy crown top
-    const ny = -0.46 + v * 1.46; // [-0.46 .. +1.0]
-
-    for (let ix = 0; ix <= segX; ix++) {
-      const u = ix / segX; // 0 = left temple, 1 = right temple
-      const nx = u * 2.0 - 1.0; // [-1 .. +1]
-
-      // Superellipse boxy shape for upper skull (flat top + squared-off corners)
-      const ax = Math.abs(nx);
-      const ay = Math.max(0, ny);
-      const p = 4.4;
-      const superR = Math.pow(Math.pow(ax, p) + Math.pow(ay, p), 1.0 / p);
-
-      // Pull outer rim cleanly onto a rounded-rectangle contour
-      let px = nx;
-      let py = ny;
-      if (superR > 1.0) {
-        const inv = 1.0 / superR;
-        px = nx * inv;
-        py = ny * inv;
-      }
-
-      // 3D dome depth: projects forward in forehead, curves smoothly over boxy top & temples
-      const domeDist = Math.min(1.0, Math.hypot(px * 0.92, Math.max(0, py) * 0.92));
-      const boxDepth = Math.sqrt(Math.max(0.02, 1.0 - domeDist * domeDist * 0.88));
-      const pz = boxDepth * 0.56;
-
-      positions.push(px, py, pz);
-      uvs.push(u, v);
-
-      // Natural temple-edge darkening + gentle 3D crown roll-off so cap hugs head realistically
-      const templeAO = 1.0 - 0.24 * smoothstep(0.54, 1.0, Math.abs(px));
-      const topAO = 1.0 - 0.14 * smoothstep(0.74, 1.0, Math.max(0, py));
-      const rimAO = 1.0 - 0.12 * smoothstep(0.72, 1.0, superR);
-      const shade = templeAO * topAO * rimAO;
-      colors.push(shade, shade, shade);
-    }
-  }
-
-  for (let iy = 0; iy < segY; iy++) {
-    for (let ix = 0; ix < segX; ix++) {
-      const a = iy * (segX + 1) + ix;
-      const b = a + 1;
-      const c = a + (segX + 1);
-      const d = c + 1;
-      indices.push(a, b, d, a, d, c);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Wide soft hairline gradient alpha map (flipY = true: top of canvas = crown, bottom = lower forehead).
- */
-function createBaldFeatherAlphaTexture() {
-  const size = 256;
-  const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext("2d");
-  const img = ctx.createImageData(size, size);
-  const data = img.data;
-
-  const smoothstep = (e0, e1, x) => {
-    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-    return t * t * (3 - 2 * t);
-  };
-
-  for (let py = 0; py < size; py++) {
-    const v = 1.0 - py / (size - 1); // 1 = top crown, 0 = bottom lower forehead
-    for (let px = 0; px < size; px++) {
-      const u = px / (size - 1);
-      const nx = u * 2.0 - 1.0;
-
-      // Wide, ultra-smooth hairline feather across the forehead (no tonal step!)
-      const bottomFeather = smoothstep(0.02, 0.44, v);
-      // Soft feather along lower temple sides so it melts into real temples
-      const lowerSideMask = 1.0 - smoothstep(0.32, 0.68, v);
-      const sideFeather = 1.0 - smoothstep(0.76 - lowerSideMask * 0.14, 0.99, Math.abs(nx));
-      // Crisp yet anti-aliased top boxy edge
-      const topEdge = 1.0 - smoothstep(0.955, 1.0, v);
-
-      const alpha = Math.max(0, Math.min(1, bottomFeather * sideFeather * topEdge));
-      const val = Math.round(alpha * 255);
-      const idx = (py * size + px) * 4;
-      data[idx] = val;
-      data[idx + 1] = val;
-      data[idx + 2] = val;
-      data[idx + 3] = 255;
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/**
- * Subtle procedural skin pore bump map for photoreal 3D bald scalp sheen.
- */
-function createSkinPoreBumpTexture() {
-  const size = 256;
-  const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext("2d");
-  const img = ctx.createImageData(size, size);
-  const data = img.data;
-
-  let seed = 4219;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  for (let i = 0; i < size * size; i++) {
-    const fine = (rand() - 0.5) * 48;
-    const v = Math.max(0, Math.min(255, Math.round(128 + fine)));
-    const p = i * 4;
-    data[p] = v;
-    data[p + 1] = v;
-    data[p + 2] = v;
-    data[p + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 3);
-  tex.needsUpdate = true;
-  return tex;
-}
 
 export class ThreeFaceRenderer {
   constructor() {
@@ -397,9 +238,6 @@ export class ThreeFaceRenderer {
     this.sharkGeo = createSharkToothGeometry();
     this.hornGeo = createUnicornHornGeometry();
     this.tongueGeo = createWetTongueGeometry();
-    this.baldCapGeo = createBoxySkullCapGeometry();
-    this.baldAlphaTex = createBaldFeatherAlphaTexture();
-    this.baldPoreBumpTex = createSkinPoreBumpTexture();
     this.buttonGeo = new THREE.CylinderGeometry(1, 1.03, 0.26, 36);
     this.buttonGeo.rotateX(Math.PI / 2);
     this.bracketGeo = new THREE.BoxGeometry(0.42, 0.34, 0.26);
@@ -751,187 +589,6 @@ export class ThreeFaceRenderer {
   }
 
 
-  createBaldCapRig() {
-    const group = new THREE.Group();
-    const skinCanvas = document.createElement("canvas");
-    skinCanvas.width = 64;
-    skinCanvas.height = 64;
-    const skinCtx = skinCanvas.getContext("2d", { willReadFrequently: true });
-    skinCtx.fillStyle = "#c89b7b";
-    skinCtx.fillRect(0, 0, 64, 64);
-
-    const skinTex = new THREE.CanvasTexture(skinCanvas);
-    skinTex.colorSpace = THREE.SRGBColorSpace;
-    skinTex.wrapS = THREE.MirroredRepeatWrapping;
-    skinTex.wrapT = THREE.MirroredRepeatWrapping;
-
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(0.58, 0.56, 0.54),
-      map: skinTex,
-      alphaMap: this.baldAlphaTex,
-      bumpMap: this.baldPoreBumpTex,
-      bumpScale: 0.42,
-      vertexColors: true,
-      roughness: 0.50,
-      metalness: 0.0,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.58,
-      transparent: true,
-      depthWrite: false
-    });
-
-    const mesh = new THREE.Mesh(this.baldCapGeo, mat);
-    mesh.renderOrder = 1;
-    group.add(mesh);
-    group.visible = false;
-
-    return {
-      group,
-      mesh,
-      mat,
-      skinCanvas,
-      skinCtx,
-      skinTex,
-      smoothedRGB: [0.72, 0.56, 0.46],
-      sampleTick: 0
-    };
-  }
-
-  sampleForeheadPatch(stageCtx, lm, toScreen, stageW, stageH, baldRig) {
-    baldRig.sampleTick++;
-    if (baldRig.sampleTick % 3 !== 1 && baldRig.sampleTick > 5) return;
-
-    const browMid = toScreen(lm[9]);
-    const foreMid = toScreen(lm[151]);
-    const lFore = toScreen(lm[108]);
-    const rFore = toScreen(lm[337]);
-
-    // Sample cleanly between brows and mid-forehead so we never pull hair pixels
-    const cx = (browMid.x + foreMid.x) * 0.5;
-    const cy = browMid.y * 0.48 + foreMid.y * 0.52;
-    const spanW = Math.max(18, Math.min(72, Math.hypot(rFore.x - lFore.x, rFore.y - lFore.y) * 0.72));
-    const spanH = Math.max(12, Math.min(44, Math.hypot(foreMid.x - browMid.x, foreMid.y - browMid.y) * 0.72));
-
-    const sx = Math.max(0, Math.min(stageW - 4, Math.round(cx - spanW * 0.5)));
-    const sy = Math.max(0, Math.min(stageH - 4, Math.round(cy - spanH * 0.5)));
-    const sw = Math.max(4, Math.min(stageW - sx, Math.round(spanW)));
-    const sh = Math.max(4, Math.min(stageH - sy, Math.round(spanH)));
-
-    try {
-      const patch = stageCtx.getImageData(sx, sy, sw, sh);
-      const pd = patch.data;
-
-      // Compute median-filtered forehead skin color histogram (reject dark hair outliers)
-      const lumas = [];
-      for (let i = 0; i < pd.length; i += 4) {
-        lumas.push(0.299 * pd[i] + 0.587 * pd[i + 1] + 0.114 * pd[i + 2]);
-      }
-      const sortedL = lumas.slice().sort((a, b) => a - b);
-      const medianL = sortedL[Math.floor(sortedL.length * 0.55)] || 128;
-      const minKeepL = medianL * 0.62;
-
-      let rSum = 0, gSum = 0, bSum = 0, cnt = 0;
-      for (let i = 0; i < pd.length; i += 4) {
-        const l = lumas[i >> 2];
-        if (l >= minKeepL) {
-          rSum += pd[i];
-          gSum += pd[i + 1];
-          bSum += pd[i + 2];
-          cnt++;
-        }
-      }
-      if (cnt < 4) return;
-
-      const mr = rSum / cnt / 255;
-      const mg = gSum / cnt / 255;
-      const mb = bSum / cnt / 255;
-
-      const a = baldRig.sampleTick <= 4 ? 0.72 : 0.25;
-      baldRig.smoothedRGB[0] = baldRig.smoothedRGB[0] * (1 - a) + mr * a;
-      baldRig.smoothedRGB[1] = baldRig.smoothedRGB[1] * (1 - a) + mg * a;
-      baldRig.smoothedRGB[2] = baldRig.smoothedRGB[2] * (1 - a) + mb * a;
-
-      const baseR = Math.round(baldRig.smoothedRGB[0] * 255);
-      const baseG = Math.round(baldRig.smoothedRGB[1] * 255);
-      const baseB = Math.round(baldRig.smoothedRGB[2] * 255);
-
-      // Build seamless 64x64 forehead texture preserving real skin micro-variation + pores
-      const sctx = baldRig.skinCtx;
-      const out = sctx.createImageData(64, 64);
-      const od = out.data;
-
-      for (let y = 0; y < 64; y++) {
-        // Mirror-tile coordinates so there are zero tile seams
-        const fy = y < 32 ? y / 31 : (63 - y) / 31;
-        const py = Math.min(sh - 1, Math.floor(fy * (sh - 1)));
-        for (let x = 0; x < 64; x++) {
-          const fx = x < 32 ? x / 31 : (63 - x) / 31;
-          const px = Math.min(sw - 1, Math.floor(fx * (sw - 1)));
-          const srcIdx = (py * sw + px) * 4;
-          const l = lumas[py * sw + px];
-
-          // Extract high-frequency forehead skin texture delta around the patch mean
-          let dr = 0, dg = 0, db = 0;
-          if (l >= minKeepL) {
-            dr = (pd[srcIdx] - rSum / cnt) * 0.42;
-            dg = (pd[srcIdx + 1] - gSum / cnt) * 0.42;
-            db = (pd[srcIdx + 2] - bSum / cnt) * 0.42;
-          }
-
-          const dstIdx = (y * 64 + x) * 4;
-          od[dstIdx] = Math.max(0, Math.min(255, Math.round(baseR + dr)));
-          od[dstIdx + 1] = Math.max(0, Math.min(255, Math.round(baseG + dg)));
-          od[dstIdx + 2] = Math.max(0, Math.min(255, Math.round(baseB + db)));
-          od[dstIdx + 3] = 255;
-        }
-      }
-      sctx.putImageData(out, 0, 0);
-      baldRig.skinTex.needsUpdate = true;
-
-      // Keep emissive at 0 and calibrate albedo gain so lit 3D dome matches live forehead luminance!
-      baldRig.mat.emissive.setRGB(0, 0, 0);
-      const lumGain = 0.56;
-      baldRig.mat.color.setRGB(lumGain, lumGain * 0.98, lumGain * 0.96);
-    } catch {
-      // Keep last valid forehead patch
-    }
-  }
-
-  positionBaldCap(baldRig, lm, toScreen, headAngle, variant, furOn, stageCtx, stageW, stageH) {
-    const showBald = Boolean(variant.bald && !furOn);
-    baldRig.group.visible = showBald;
-    if (!showBald) return;
-
-    this.sampleForeheadPatch(stageCtx, lm, toScreen, stageW, stageH, baldRig);
-
-    const browMid = toScreen(lm[9]);
-    const foreTop = toScreen(lm[10]);
-    const chin = toScreen(lm[152]);
-    const lTemple = toScreen(lm[54]);
-    const rTemple = toScreen(lm[284]);
-    const lCheek = toScreen(lm[234]);
-    const rCheek = toScreen(lm[454]);
-
-    const faceH = Math.max(60, Math.hypot(chin.x - foreTop.x, chin.y - foreTop.y));
-    const templeW = Math.max(50, Math.hypot(rTemple.x - lTemple.x, rTemple.y - lTemple.y));
-    const cheekW = Math.max(50, Math.hypot(rCheek.x - lCheek.x, rCheek.y - lCheek.y));
-
-    const box = (variant.warp && variant.warp.box) || {};
-    const boxW = box.boxWidth ?? 1.04;
-    const boxH = box.boxHeight ?? 1.08;
-
-    // Slightly larger than real cranium (covers hair mask + margin) with crisp boxy flat-top silhouette
-    const capHalfW = Math.max(templeW * 0.62, cheekW * 0.56) * Math.max(0.96, Math.min(1.12, boxW));
-    const capH = faceH * 0.44 * Math.max(0.94, Math.min(1.10, boxH));
-
-    // Anchor at upper-mid forehead so wide feathered edge melts seamlessly above the brows
-    const anchorX = (lTemple.x + rTemple.x) * 0.5;
-    const anchorY = browMid.y * 0.22 + foreTop.y * 0.78;
-
-    baldRig.group.position.set(anchorX, -anchorY, 4);
-    baldRig.group.rotation.z = -headAngle;
-    baldRig.mesh.scale.set(capHalfW, capH, capHalfW * 0.65);
-  }
 
   createFaceRig() {
     const root = new THREE.Group();
@@ -940,7 +597,6 @@ export class ThreeFaceRenderer {
     const glasses = this.createGlassesRig();
     const horn = this.createHornRig();
     const mouth = this.createMouthRig();
-    const baldCap = this.createBaldCapRig();
 
     const hairMat = new THREE.MeshBasicMaterial({
       transparent: true,
@@ -949,8 +605,8 @@ export class ThreeFaceRenderer {
     const hairMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hairMat);
     hairMesh.visible = false;
 
-    root.add(baldCap.group, leftEye.group, rightEye.group, glasses.group, horn.group, mouth.group, hairMesh);
-    return { root, baldCap, leftEye, rightEye, glasses, horn, mouth, hairMesh, hairMat };
+    root.add(leftEye.group, rightEye.group, glasses.group, horn.group, mouth.group, hairMesh);
+    return { root, leftEye, rightEye, glasses, horn, mouth, hairMesh, hairMat };
   }
 
   configureVariant(variant) {
@@ -1677,8 +1333,6 @@ export class ThreeFaceRenderer {
         rig.glasses.bridge.position.set(0, lensR * 0.08, 0);
         rig.glasses.bridge.scale.set(lensR * 0.35, bridgeW, lensR * 0.35);
       }
-
-      this.positionBaldCap(rig.baldCap, lm, toScreen, headAngle, variant, furOn, stageCtx, stageW, stageH);
 
       if (variant.horn && variant.horn.enabled) {
         this.positionHorn(rig.horn, lm, toScreen, headAngle);

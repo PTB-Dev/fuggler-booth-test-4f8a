@@ -4,8 +4,7 @@
  * - True boxy Fuggler plush head silhouettes (flat/dipped crown, squared top corners,
  *   ear/horn bumps, straight vertical sides, wide flat square jaw & chunky neck block).
  * - Each of the 14 looks has its own distinct boxy shape profile.
- * - 3D boxy bald skull-cap mesh shaded from live forehead skin (for bald looks with Fur OFF)
- *   + fluffy boxy fur dome (for all Fur ON looks).
+ * - Person-clamped directional plush toy fur (zero background bleed, natural hair kept on all looks).
  * - 14 distinct 3D teeth sets rotated across all 14 looks (ZERO duplicates).
  */
 
@@ -16,7 +15,6 @@ export const VARIANTS = [
     name: "Unicorn",
     badgeColor: "#C892F2",
     defaultFurOn: true,
-    bald: false,
     horn: { enabled: true },
     hair: { type: "unicorn-ears", color: "#C694F0", highlight: "#E8CAFF", rootColor: "#9965C9" },
     warp: {
@@ -66,13 +64,12 @@ export const VARIANTS = [
     }
   },
 
-  // 2. BALD RABBIT: tall boxy brick head + 3D boxy bald skull-cap
+  // 2. RABBIT: tall boxy brick head, natural hair + rabbit teeth with big center gap
   {
-    id: "bald-buck",
-    name: "Bald Rabbit",
+    id: "rabbit-gap",
+    name: "Rabbit",
     badgeColor: "#E8B98A",
     defaultFurOn: false,
-    bald: true,
     hair: null,
     warp: {
       skullBulge: 0.14,
@@ -125,7 +122,6 @@ export const VARIANTS = [
     name: "Mohawk Braces",
     badgeColor: "#FF4D6D",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "mohawk", color: "#1F1A22", highlight: "#FF3B6B", rootColor: "#0F0C12" },
     warp: {
       skullBulge: 0.12,
@@ -178,7 +174,6 @@ export const VARIANTS = [
     name: "Comb-Over",
     badgeColor: "#8C6747",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "comb-over", color: "#5C4028", highlight: "#9E7852", rootColor: "#382414" },
     warp: {
       skullBulge: 0.14,
@@ -231,7 +226,6 @@ export const VARIANTS = [
     name: "Clown Rotten",
     badgeColor: "#FF6B35",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "clown-fringe", color: "#E6401E", highlight: "#FF8C42", rootColor: "#9E220C" },
     warp: {
       skullBulge: 0.12,
@@ -284,7 +278,6 @@ export const VARIANTS = [
     name: "Rooster Shark",
     badgeColor: "#E63946",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "rooster-crest", color: "#D92638", highlight: "#FF6B5C", rootColor: "#8A1120" },
     warp: {
       skullBulge: 0.12,
@@ -337,7 +330,6 @@ export const VARIANTS = [
     name: "Pigtail Double",
     badgeColor: "#FF70A6",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "pigtails", color: "#4A2E1B", highlight: "#8B5E3C", rootColor: "#2B180C", tieColor: "#FF4D8D" },
     warp: {
       skullBulge: 0.14,
@@ -390,7 +382,6 @@ export const VARIANTS = [
     name: "Spiky Fang",
     badgeColor: "#3A86FF",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "spiky-tuft", color: "#1A2238", highlight: "#3A86FF", rootColor: "#0D1321" },
     warp: {
       skullBulge: 0.14,
@@ -443,7 +434,6 @@ export const VARIANTS = [
     name: "Bowl Baby",
     badgeColor: "#A67C52",
     defaultFurOn: false,
-    bald: false,
     hair: { type: "bowl-cut", color: "#5A3D24", highlight: "#9E744C", rootColor: "#332011" },
     warp: {
       skullBulge: 0.14,
@@ -490,13 +480,12 @@ export const VARIANTS = [
     }
   },
 
-  // 10. BALD GOLD: wide bold square-jawed brick + 3D boxy bald skull-cap
+  // 10. GOLD: wide bold square-jawed brick, natural hair + 24k metallic gold teeth
   {
-    id: "bald-chompers",
-    name: "Bald Gold",
+    id: "gold-grillz",
+    name: "Gold",
     badgeColor: "#E8B931",
     defaultFurOn: false,
-    bald: true,
     hair: null,
     warp: {
       skullBulge: 0.14,
@@ -549,7 +538,6 @@ export const VARIANTS = [
     name: "Lime Slime",
     badgeColor: "#78DC28",
     defaultFurOn: true,
-    bald: false,
     hair: { type: "spiky-tuft", color: "#D6F230", highlight: "#F8FF78", rootColor: "#6CB018" },
     warp: {
       skullBulge: 0.14,
@@ -602,7 +590,6 @@ export const VARIANTS = [
     name: "Button Tongue",
     badgeColor: "#F07A22",
     defaultFurOn: true,
-    bald: false,
     hair: null,
     warp: {
       skullBulge: 0.12,
@@ -654,7 +641,6 @@ export const VARIANTS = [
     name: "Pink Specs",
     badgeColor: "#F29BB8",
     defaultFurOn: true,
-    bald: false,
     hair: { type: "spiky-tuft", color: "#F06B22", highlight: "#FFA84D", rootColor: "#B03B0C" },
     warp: {
       skullBulge: 0.12,
@@ -708,7 +694,6 @@ export const VARIANTS = [
     name: "Baby Gappy",
     badgeColor: "#9B62F2",
     defaultFurOn: true,
-    bald: false,
     hair: null,
     warp: {
       skullBulge: 0.14,

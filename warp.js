@@ -37,14 +37,6 @@ uniform vec4 uBoxRadii;   // (rx, ry, boxWidth, boxHeight)
 uniform vec4 uBoxParamsA; // (boxStrength, crownFlat, crownDip, topCornerLift)
 uniform vec4 uBoxParamsB; // (earBumps, jawSquare, neckBlock, 0.0)
 
-// Outside-silhouette hair erasing (only for Bald mode)
-uniform float uEraseHairOutside;
-uniform vec4 uSkullDome; // (cx, cy, rx, ry) in stage UV
-uniform vec3 uBgTL;
-uniform vec3 uBgTR;
-uniform vec3 uBgBL;
-uniform vec3 uBgBR;
-
 // Fur recolor & plush fiber uniforms
 uniform float uTintStrength;
 uniform vec3 uTintColor;
@@ -123,11 +115,6 @@ vec2 sampleHeadRegion(vec2 uv) {
   sum += texture2D(uMask, uv + vec2( 0.0,  texel.y)).rg * 0.16;
   sum += texture2D(uMask, uv + vec2( 0.0, -texel.y)).rg * 0.16;
   return sum;
-}
-
-float sdRoundedBox(vec2 p, vec2 b, float r) {
-  vec2 q = abs(p) - b + r;
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
 // Analytic inverse boxy Fuggler head warp
@@ -253,33 +240,13 @@ void main() {
   vec3 orig = texture2D(uVideo, clampedVidUv).rgb;
 
   vec3 seg = vec3(0.0);
-  if (uHasSegMask > 0.5 && (uEraseHairOutside > 0.5 || uTintStrength > 0.01)) {
+  if (uHasSegMask > 0.5 && uTintStrength > 0.01) {
     seg = sampleSeg(clampedVidUv);
   }
   float hairProb = seg.r;
   float skinSegProb = seg.g;
   float personHead = seg.b;
 
-  // === BALD-MODE ONLY: CLEAN BACKGROUND INPAINTING FOR STRAY HAIR OUTSIDE THE BOXY DOME ===
-  if (uEraseHairOutside > 0.5 && uHasSegMask > 0.5 && uSkullDome.z > 0.01) {
-    vec2 bp = vec2(
-      (vUv.x - uSkullDome.x) / max(0.01, uSkullDome.z),
-      (vUv.y - uSkullDome.y) / max(0.01, uSkullDome.w)
-    );
-    float boxDist = sdRoundedBox(bp, vec2(0.98, 0.96), 0.34);
-    float outsideBox = smoothstep(-0.04, 0.14, boxDist);
-    float aboveShoulders = smoothstep(uSkullDome.y + uSkullDome.w * 1.65, uSkullDome.y + uSkullDome.w * 0.72, vUv.y);
-
-    // Strictly erase ONLY confident hair pixels (never wall/couch/background!)
-    float eraseMask = smoothstep(0.32, 0.68, hairProb) * outsideBox * aboveShoulders;
-    if (eraseMask > 0.005) {
-      vec3 topBg = mix(uBgTL, uBgTR, clamp(vUv.x, 0.0, 1.0));
-      vec3 botBg = mix(uBgBL, uBgBR, clamp(vUv.x, 0.0, 1.0));
-      vec3 bgFill = mix(topBg, botBg, clamp(vUv.y, 0.0, 1.0));
-      float subtleGrain = (vnoise(vUv * vec2(uAspect, 1.0) * 140.0) - 0.5) * 0.016;
-      orig = mix(orig, clamp(bgFill + subtleGrain, 0.0, 1.0), eraseMask);
-    }
-  }
 
   // === PERSON-CLAMPED DIRECTIONAL PLUSH TOY FUR SHADER ===
   if (uTintStrength > 0.01 && uHasSegMask > 0.5) {
@@ -331,7 +298,7 @@ void main() {
         float darkFacialHair = smoothstep(refLum * 0.68, refLum * 0.34, lum) * smoothstep(0.12, 0.02, chroma);
         float beardMask = clamp(max(smoothstep(0.22, 0.58, hairProb), darkFacialHair), 0.0, 1.0) * inBeardZone;
 
-        // 3. Fur dome ONLY where hair class is confident AND inside the person mask (never on bald background!)
+        // 3. Soft fur lift ONLY where hair class is confident AND inside the person mask (never on background!)
         float aboveBrows = smoothstep(0.02, -0.35, ly);
         float hairDome = smoothstep(0.42, 0.76, hairProb) * personClamped * aboveBrows;
 
@@ -423,10 +390,6 @@ export class FaceWarper {
     this.sampleCanvas.height = 64;
     this.sampleCtx = this.sampleCanvas.getContext("2d", { willReadFrequently: true });
     this.smoothedSkinRef = [0.72, 0.56, 0.48];
-    this.smoothedBgTL = [0.78, 0.78, 0.78];
-    this.smoothedBgTR = [0.78, 0.78, 0.78];
-    this.smoothedBgBL = [0.74, 0.74, 0.74];
-    this.smoothedBgBR = [0.74, 0.74, 0.74];
     this.sceneLighting = { brightness: 1.0, warmth: 0.0, r: 1.0, g: 1.0, b: 1.0 };
     this.sampleFrameCount = 0;
 
@@ -492,13 +455,6 @@ export class FaceWarper {
     this.uBoxRadii = gl.getUniformLocation(prog, "uBoxRadii");
     this.uBoxParamsA = gl.getUniformLocation(prog, "uBoxParamsA");
     this.uBoxParamsB = gl.getUniformLocation(prog, "uBoxParamsB");
-
-    this.uEraseHairOutside = gl.getUniformLocation(prog, "uEraseHairOutside");
-    this.uSkullDome = gl.getUniformLocation(prog, "uSkullDome");
-    this.uBgTL = gl.getUniformLocation(prog, "uBgTL");
-    this.uBgTR = gl.getUniformLocation(prog, "uBgTR");
-    this.uBgBL = gl.getUniformLocation(prog, "uBgBL");
-    this.uBgBR = gl.getUniformLocation(prog, "uBgBR");
 
     this.uTintStrength = gl.getUniformLocation(prog, "uTintStrength");
     this.uTintColor = gl.getUniformLocation(prog, "uTintColor");
@@ -622,35 +578,6 @@ export class FaceWarper {
         this.sceneLighting.b = this.sceneLighting.b * (1 - a) + (0.65 + 0.35 * (mb / maxC)) * a;
       }
 
-      const sampleRegion = (x0, x1, y0, y1) => {
-        let r = 0, g = 0, b = 0, n = 0;
-        for (let y = y0; y < y1; y++) {
-          for (let x = x0; x < x1; x++) {
-            const off = (y * sw + x) * 4;
-            r += data[off] / 255;
-            g += data[off + 1] / 255;
-            b += data[off + 2] / 255;
-            n++;
-          }
-        }
-        return n > 0 ? [r / n, g / n, b / n] : [0.76, 0.76, 0.76];
-      };
-
-      const tl = sampleRegion(1, 10, 1, 10);
-      const trC = sampleRegion(sw - 10, sw - 1, 1, 10);
-      const bl = sampleRegion(1, 10, Math.floor(sh * 0.45), Math.floor(sh * 0.62));
-      const br = sampleRegion(sw - 10, sw - 1, Math.floor(sh * 0.45), Math.floor(sh * 0.62));
-
-      const ba = this.sampleFrameCount <= 4 ? 0.65 : 0.16;
-      const blend3 = (dst, src) => {
-        dst[0] = dst[0] * (1 - ba) + src[0] * ba;
-        dst[1] = dst[1] * (1 - ba) + src[1] * ba;
-        dst[2] = dst[2] * (1 - ba) + src[2] * ba;
-      };
-      blend3(this.smoothedBgTL, tl);
-      blend3(this.smoothedBgTR, trC);
-      blend3(this.smoothedBgBL, bl);
-      blend3(this.smoothedBgBR, br);
 
       if (rawLandmarksList && rawLandmarksList.length > 0) {
         const lm = rawLandmarksList[0];
@@ -795,26 +722,6 @@ export class FaceWarper {
     return { x: dWorldX / aspect, y: dWorldY };
   }
 
-  computeSkullDome(facesStageUV, controls, aspect) {
-    if (!facesStageUV || !facesStageUV.length) return [0, 0, 0, 0];
-    const lm = facesStageUV[0];
-    const fTop = this.mapPointForward(lm[10].x, lm[10].y, controls, aspect);
-    const chin = this.mapPointForward(lm[152].x, lm[152].y, controls, aspect);
-    const lTemple = this.mapPointForward(lm[54].x, lm[54].y, controls, aspect);
-    const rTemple = this.mapPointForward(lm[284].x, lm[284].y, controls, aspect);
-
-    const faceH = Math.max(0.12, Math.hypot(chin.x - fTop.x, chin.y - fTop.y));
-    const templeW = Math.max(0.12, Math.hypot(rTemple.x - lTemple.x, rTemple.y - lTemple.y));
-
-    const bw = this.lastBoxWarp;
-    const wBoost = bw ? Math.max(0.95, bw.boxWidth) : 1.0;
-
-    const domeCx = (lTemple.x + rTemple.x) * 0.5;
-    const domeCy = fTop.y - faceH * 0.02;
-    const domeRx = templeW * 0.60 * Math.min(1.10, wBoost);
-    const domeRy = faceH * 0.34;
-    return [domeCx, domeCy, domeRx, domeRy];
-  }
 
   // Head + upper-neck region mask (intersected with MediaPipe personHead in shader so background is NEVER tinted!)
   updateSkinMask(facesStageUV, controls, aspect, warpCfg = null) {
@@ -1019,7 +926,7 @@ export class FaceWarper {
     return { x: x + ox, y: y + oy };
   }
 
-  render(videoEl, crop, mirror, controls, furOpts = null, baldOpts = null) {
+  render(videoEl, crop, mirror, controls, furOpts = null) {
     const gl = this.gl;
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
 
@@ -1035,7 +942,7 @@ export class FaceWarper {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.maskCanvas);
     }
 
-    const needSegMask = Boolean((baldOpts && baldOpts.enabled) || furOpts);
+    const needSegMask = Boolean(furOpts);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.hairMaskTex);
     if (needSegMask && this.segMaskReady) {
@@ -1059,16 +966,6 @@ export class FaceWarper {
     } else {
       gl.uniform1f(this.uBoxEnabled, 0.0);
     }
-
-    // Only erase stray outside hair in Bald mode (NEVER touch background in Fur mode!)
-    const eraseOutside = baldOpts && baldOpts.enabled && !furOpts ? 1.0 : 0.0;
-    const dome = baldOpts && baldOpts.dome ? baldOpts.dome : [0, 0, 0, 0];
-    gl.uniform1f(this.uEraseHairOutside, eraseOutside);
-    gl.uniform4f(this.uSkullDome, dome[0], dome[1], dome[2], dome[3]);
-    gl.uniform3f(this.uBgTL, this.smoothedBgTL[0], this.smoothedBgTL[1], this.smoothedBgTL[2]);
-    gl.uniform3f(this.uBgTR, this.smoothedBgTR[0], this.smoothedBgTR[1], this.smoothedBgTR[2]);
-    gl.uniform3f(this.uBgBL, this.smoothedBgBL[0], this.smoothedBgBL[1], this.smoothedBgBL[2]);
-    gl.uniform3f(this.uBgBR, this.smoothedBgBR[0], this.smoothedBgBR[1], this.smoothedBgBR[2]);
 
     const strength = furOpts ? furOpts.strength : 0.0;
     const rgb = furOpts ? furOpts.rgb : [1, 1, 1];

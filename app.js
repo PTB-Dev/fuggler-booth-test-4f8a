@@ -18,7 +18,7 @@ import { ThreeFaceRenderer, extractSmoothBlendshapes } from "./threeRenderer.js"
 
 const WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm";
 const FACE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-const HAIR_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite";
+const SEG_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite";
 
 // DOM
 const stage = document.getElementById("stage");
@@ -208,7 +208,7 @@ async function initTrackers() {
 
   if (!hairSegmenter) {
     const hairOpts = {
-      baseOptions: { modelAssetPath: HAIR_MODEL_URL, delegate: "GPU" },
+      baseOptions: { modelAssetPath: SEG_MODEL_URL, delegate: "GPU" },
       runningMode: "VIDEO",
       outputCategoryMask: false,
       outputConfidenceMasks: true
@@ -334,10 +334,23 @@ function renderLoop() {
     lastHairSegTime = nowMs;
     try {
       hairSegmenter.segmentForVideo(video, nowMs, (segRes) => {
-        if (segRes.confidenceMasks && segRes.confidenceMasks.length >= 2) {
+        if (segRes.confidenceMasks && segRes.confidenceMasks.length >= 6) {
+          const m = segRes.confidenceMasks;
+          const w = m[0].width;
+          const h = m[0].height;
+          warper.updateMulticlassMask(
+            m[0].getAsFloat32Array(),
+            m[1].getAsFloat32Array(),
+            m[2].getAsFloat32Array(),
+            m[3].getAsFloat32Array(),
+            m[4].getAsFloat32Array(),
+            m[5].getAsFloat32Array(),
+            w,
+            h
+          );
+        } else if (segRes.confidenceMasks && segRes.confidenceMasks.length >= 2) {
           const hairMask = segRes.confidenceMasks[1];
-          const data = hairMask.getAsFloat32Array();
-          warper.updateHairMaskFromFloatArray(data, hairMask.width, hairMask.height);
+          warper.updateHairMaskFromFloatArray(hairMask.getAsFloat32Array(), hairMask.width, hairMask.height);
         }
         segRes.close();
       });
@@ -499,7 +512,7 @@ window.__monsterBooth = {
     facesDetected: smoothedFaces.length,
     filterEnabled,
     furColorEnabled,
-    hairSegmenterReady: Boolean(hairSegmenter),
+    hairSegmenterReady: Boolean(hairSegmenter), segMaskReady: Boolean(warper && warper.segMaskReady),
       tongueScore: threeRenderer ? threeRenderer.getLastTongueScore() : 0,
     facingMode,
     variant: VARIANTS[activeVariantIndex].id,

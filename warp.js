@@ -1,7 +1,8 @@
 /**
  * WebGL Boxy Fuggler Face & Head Mesh Warper
- * + Clean Bilinear-Background Hair Inpainting (MediaPipe Hair Segmenter)
- * + Squared Plush Fur Silhouette & Fluffy Boxy Fur Dome Shader
+ * + MediaPipe Multiclass Person/Hair/Skin/Clothes/Accessories Segmentation Clamping
+ * + Directional Plush Toy Fur Shader (Anisotropic Strands, Fuzzy Flyaway Silhouette, Rim Light)
+ * + Beard & Eyeglass Preservation
  */
 
 const MAX_CONTROLS = 12;
@@ -21,7 +22,7 @@ precision highp float;
 
 uniform sampler2D uVideo;
 uniform sampler2D uMask;
-uniform sampler2D uHairMask;
+uniform sampler2D uSegMask; // R=hair, G=faceSkin+bodySkin, B=personHead (excludes bg/clothes/glasses)
 uniform vec4 uCrop;
 uniform float uMirror;
 uniform float uAspect;
@@ -36,7 +37,7 @@ uniform vec4 uBoxRadii;   // (rx, ry, boxWidth, boxHeight)
 uniform vec4 uBoxParamsA; // (boxStrength, crownFlat, crownDip, topCornerLift)
 uniform vec4 uBoxParamsB; // (earBumps, jawSquare, neckBlock, 0.0)
 
-// Outside-silhouette hair erasing (bilinear room background)
+// Outside-silhouette hair erasing (only for Bald mode)
 uniform float uEraseHairOutside;
 uniform vec4 uSkullDome; // (cx, cy, rx, ry) in stage UV
 uniform vec3 uBgTL;
@@ -44,13 +45,14 @@ uniform vec3 uBgTR;
 uniform vec3 uBgBL;
 uniform vec3 uBgBR;
 
-// Fur recolor & fluffy fur dome uniforms
+// Fur recolor & plush fiber uniforms
 uniform float uTintStrength;
 uniform vec3 uTintColor;
 uniform vec3 uSkinRef;
 uniform float uFiberStrength;
 uniform float uFiberScale;
 uniform float uPatchy;
+uniform float uHasSegMask;
 
 varying vec2 vUv;
 
@@ -78,42 +80,51 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float furFibers(vec2 uv, float scale) {
+// Multi-scale directional plush fur strands flowing along (flowDir, perpDir)
+vec2 plushFurStrands(vec2 uv, vec2 flowDir, float scale) {
   vec2 p = uv * vec2(uAspect, 1.0) * scale;
-  float strandA = vnoise(vec2(p.x * 1.9, p.y * 0.42));
-  float strandB = vnoise(vec2(p.x * 1.35 + p.y * 0.25, p.y * 0.55) + 17.3);
-  float fineFluff = vnoise(p * 2.4 + 5.1);
-  return (strandA * 0.48 + strandB * 0.34 + fineFluff * 0.18) - 0.5;
+  vec2 perpDir = vec2(-flowDir.y, flowDir.x);
+
+  float uCoord = dot(p, perpDir);
+  float vCoord = dot(p, flowDir);
+
+  // Subtle organic wave so strands look like soft plush tufts, not rigid stripes
+  float wave = (vnoise(vec2(uCoord * 0.22, vCoord * 0.22)) - 0.5) * 1.4;
+
+  // Layer 1: Coarse plush clumps/locks
+  float clumps = vnoise(vec2((uCoord + wave) * 0.85, vCoord * 0.19));
+  // Layer 2: Distinct directional medium fur hairs (5:1 aspect ratio)
+  float medA = vnoise(vec2((uCoord + wave * 0.7) * 2.15, vCoord * 0.36) + vec2(13.7, 4.2));
+  float medB = vnoise(vec2((uCoord - wave * 0.5) * 2.85 + vCoord * 0.18, vCoord * 0.48) + vec2(29.1, 11.4));
+  // Layer 3: Fine velvety micro-fuzz & bright tip glints
+  float fine = vnoise(vec2(uCoord * 5.2, vCoord * 0.95) + vec2(7.3, 19.8));
+
+  float strand = (clumps * 0.30 + medA * 0.34 + medB * 0.22 + fine * 0.14) - 0.5;
+  float tips = smoothstep(0.62, 0.94, medA * 0.55 + fine * 0.45);
+  return vec2(strand, tips);
 }
 
-vec2 sampleFeatheredMask(vec2 uv) {
-  float edgeJiggle = (vnoise(uv * vec2(uAspect, 1.0) * 72.0) - 0.5) * 0.011;
-  vec2 muv = uv + vec2(edgeJiggle, edgeJiggle * 0.85);
-  vec2 texel = vec2(0.013 / max(0.5, uAspect), 0.013);
-  vec2 sum = texture2D(uMask, muv).rg * 0.24;
-  sum += texture2D(uMask, muv + vec2( texel.x,  0.0)).rg * 0.12;
-  sum += texture2D(uMask, muv + vec2(-texel.x,  0.0)).rg * 0.12;
-  sum += texture2D(uMask, muv + vec2( 0.0,  texel.y)).rg * 0.12;
-  sum += texture2D(uMask, muv + vec2( 0.0, -texel.y)).rg * 0.12;
-  sum += texture2D(uMask, muv + vec2( texel.x,  texel.y)).rg * 0.07;
-  sum += texture2D(uMask, muv + vec2(-texel.x,  texel.y)).rg * 0.07;
-  sum += texture2D(uMask, muv + vec2( texel.x, -texel.y)).rg * 0.07;
-  sum += texture2D(uMask, muv + vec2(-texel.x, -texel.y)).rg * 0.07;
-  return sum;
-}
-
-// 5-tap smooth blur of MediaPipe Hair Segmenter confidence mask
-float sampleHairProb(vec2 videoUv) {
-  vec2 t = vec2(0.008, 0.008);
-  float c = texture2D(uHairMask, videoUv).r * 0.40;
-  c += texture2D(uHairMask, videoUv + vec2( t.x,  0.0)).r * 0.15;
-  c += texture2D(uHairMask, videoUv + vec2(-t.x,  0.0)).r * 0.15;
-  c += texture2D(uHairMask, videoUv + vec2( 0.0,  t.y)).r * 0.15;
-  c += texture2D(uHairMask, videoUv + vec2( 0.0, -t.y)).r * 0.15;
+// Smooth 5-tap sample of multiclass segmentation mask (in video UV space)
+vec3 sampleSeg(vec2 videoUv) {
+  vec2 t = vec2(0.006, 0.006);
+  vec3 c = texture2D(uSegMask, videoUv).rgb * 0.40;
+  c += texture2D(uSegMask, clamp(videoUv + vec2( t.x,  0.0), 0.001, 0.999)).rgb * 0.15;
+  c += texture2D(uSegMask, clamp(videoUv + vec2(-t.x,  0.0), 0.001, 0.999)).rgb * 0.15;
+  c += texture2D(uSegMask, clamp(videoUv + vec2( 0.0,  t.y), 0.001, 0.999)).rgb * 0.15;
+  c += texture2D(uSegMask, clamp(videoUv + vec2( 0.0, -t.y), 0.001, 0.999)).rgb * 0.15;
   return c;
 }
 
-// Signed distance to a rounded box (negative inside, positive outside)
+vec2 sampleHeadRegion(vec2 uv) {
+  vec2 texel = vec2(0.012 / max(0.5, uAspect), 0.012);
+  vec2 sum = texture2D(uMask, uv).rg * 0.36;
+  sum += texture2D(uMask, uv + vec2( texel.x,  0.0)).rg * 0.16;
+  sum += texture2D(uMask, uv + vec2(-texel.x,  0.0)).rg * 0.16;
+  sum += texture2D(uMask, uv + vec2( 0.0,  texel.y)).rg * 0.16;
+  sum += texture2D(uMask, uv + vec2( 0.0, -texel.y)).rg * 0.16;
+  return sum;
+}
+
 float sdRoundedBox(vec2 p, vec2 b, float r) {
   vec2 q = abs(p) - b + r;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -145,11 +156,9 @@ vec2 computeBoxOffset(vec2 uv) {
   float ly = (-d.x * sinA + d.y * cosA) / ry;
 
   float r = length(vec2(lx, ly));
-  // Smooth outer fade prevents ugly smearing of the room background
   float outerFade = smoothstep(1.92, 1.15, r);
   if (outerFade < 0.001) return vec2(0.0);
 
-  // Inner-face protection keeps eyes, nose, and mouth crisp & crease-free
   float innerKeep = smoothstep(0.34, 0.76, r);
   float dlx = 0.0;
   float dly = 0.0;
@@ -159,7 +168,7 @@ vec2 computeBoxOffset(vec2 uv) {
   dlx -= lx * (boxWidth - 1.0) * 0.34 * aspectWin;
   dly -= ly * (boxHeight - 1.0) * 0.28 * aspectWin;
 
-  // 2. Push the 4 diagonal corners outward (oval -> rounded rectangle / square!)
+  // 2. Push the 4 diagonal corners outward (oval -> rounded rectangle / square)
   float r2 = max(0.06, lx * lx + ly * ly);
   float diag = (4.0 * lx * lx * ly * ly) / (r2 * r2);
   float cornerRing = smoothstep(0.42, 0.84, r) * smoothstep(1.72, 1.06, r);
@@ -172,11 +181,11 @@ vec2 computeBoxOffset(vec2 uv) {
   dlx -= sx * diag * cornerRing * (topMask * topCornerLift * 0.74 + botMask * jawSquare * 0.68) * 0.46;
   dly -= sy * diag * cornerRing * (topMask * topCornerLift * 0.68 + botMask * jawSquare * 0.28) * 0.40;
 
-  // 3. Flatten the crown center (and optional center dip between corner ear-bumps!)
+  // 3. Flatten the crown center (and optional center dip)
   float topCenter = exp(-lx * lx * 3.4) * smoothstep(0.08, -0.52, ly) * smoothstep(-1.78, -0.92, ly);
   dly -= topCenter * (crownFlat * 0.28 + crownDip * 0.34);
 
-  // 4. Corner ear/horn bumps (Unicorn cat ears, Orange Button Munch corner bumps)
+  // 4. Corner ear/horn bumps
   if (earBumps > 0.01) {
     float ex = abs(lx) - 0.80;
     float ey = ly + 0.96;
@@ -185,23 +194,19 @@ vec2 computeBoxOffset(vec2 uv) {
     dlx -= sx * bump * earBumps * 0.22;
   }
 
-  // 5. Straighten cheeks into vertical walls & widen lower jaw/neck into one Fuggler block
+  // 5. Straighten cheeks into vertical walls & widen lower jaw/neck into one block
   float sideBand = smoothstep(0.52, 0.94, abs(lx)) * smoothstep(1.72, 1.12, abs(lx));
   float verticalSpan = smoothstep(-0.85, -0.35, ly) * smoothstep(1.65, 0.95, ly);
   float lowerBlock = smoothstep(0.18, 0.92, ly) * smoothstep(1.70, 1.08, ly);
   dlx -= sx * sideBand * verticalSpan * jawSquare * 0.20;
   dlx -= sx * sideBand * lowerBlock * neckBlock * 0.34;
 
-  // 6. Gently flatten the pointed chin tip so bottom edge reads as a flat square jaw
+  // 6. Gently flatten pointed chin tip
   float chinCenter = exp(-lx * lx * 3.8) * smoothstep(0.56, 0.96, ly) * smoothstep(1.55, 1.06, ly);
   dly += chinCenter * jawSquare * 0.10;
 
-  dlx *= boxStrength * innerKeep;
-  dly *= boxStrength * innerKeep;
-
-  // Clamp max local displacement to prevent folding artifacts
-  dlx = clamp(dlx, -0.58, 0.58);
-  dly = clamp(dly, -0.58, 0.58);
+  dlx = clamp(dlx * boxStrength * innerKeep, -0.58, 0.58);
+  dly = clamp(dly * boxStrength * innerKeep, -0.58, 0.58);
 
   vec2 dLocal = vec2(dlx * rx, dly * ry);
   vec2 dWorld = vec2(
@@ -247,14 +252,16 @@ void main() {
   vec2 clampedVidUv = clamp(videoUv, 0.001, 0.999);
   vec3 orig = texture2D(uVideo, clampedVidUv).rgb;
 
-  float hairProb = 0.0;
-  if (uEraseHairOutside > 0.5 || uTintStrength > 0.01) {
-    hairProb = sampleHairProb(clampedVidUv);
+  vec3 seg = vec3(0.0);
+  if (uHasSegMask > 0.5 && (uEraseHairOutside > 0.5 || uTintStrength > 0.01)) {
+    seg = sampleSeg(clampedVidUv);
   }
+  float hairProb = seg.r;
+  float skinSegProb = seg.g;
+  float personHead = seg.b;
 
-  // === CLEAN BACKGROUND INPAINTING FOR STRAY BRAIDS/HAIR OUTSIDE THE BOXY DOME ===
-  if (uEraseHairOutside > 0.5 && uSkullDome.z > 0.01) {
-    // Evaluate boxy silhouette distance around the upper head dome
+  // === BALD-MODE ONLY: CLEAN BACKGROUND INPAINTING FOR STRAY HAIR OUTSIDE THE BOXY DOME ===
+  if (uEraseHairOutside > 0.5 && uHasSegMask > 0.5 && uSkullDome.z > 0.01) {
     vec2 bp = vec2(
       (vUv.x - uSkullDome.x) / max(0.01, uSkullDome.z),
       (vUv.y - uSkullDome.y) / max(0.01, uSkullDome.w)
@@ -263,11 +270,8 @@ void main() {
     float outsideBox = smoothstep(-0.04, 0.14, boxDist);
     float aboveShoulders = smoothstep(uSkullDome.y + uSkullDome.w * 1.65, uSkullDome.y + uSkullDome.w * 0.72, vUv.y);
 
-    float lumaPix = dot(orig, vec3(0.299, 0.587, 0.114));
-    float refLuma = max(0.18, dot(uSkinRef, vec3(0.299, 0.587, 0.114)));
-    float darkStray = smoothstep(refLuma * 0.68, refLuma * 0.24, lumaPix) * smoothstep(uSkullDome.y + uSkullDome.w * 0.25, uSkullDome.y - uSkullDome.w * 0.35, vUv.y);
-
-    float eraseMask = clamp(max(smoothstep(0.08, 0.38, hairProb), darkStray * 0.85), 0.0, 1.0) * outsideBox * aboveShoulders;
+    // Strictly erase ONLY confident hair pixels (never wall/couch/background!)
+    float eraseMask = smoothstep(0.32, 0.68, hairProb) * outsideBox * aboveShoulders;
     if (eraseMask > 0.005) {
       vec3 topBg = mix(uBgTL, uBgTR, clamp(vUv.x, 0.0, 1.0));
       vec3 botBg = mix(uBgBL, uBgBR, clamp(vUv.x, 0.0, 1.0));
@@ -277,43 +281,71 @@ void main() {
     }
   }
 
-  // === SQUARED PLUSH FUR SHADER + FLUFFY BOXY FUR DOME ===
-  if (uTintStrength > 0.01) {
-    vec2 m = sampleFeatheredMask(vUv);
-    float innerFace = smoothstep(0.04, 0.58, m.r);
-    float outerSkin = smoothstep(0.03, 0.48, m.g);
+  // === PERSON-CLAMPED DIRECTIONAL PLUSH TOY FUR SHADER ===
+  if (uTintStrength > 0.01 && uHasSegMask > 0.5) {
+    vec2 headReg = sampleHeadRegion(vUv);
+    float headMask = smoothstep(0.04, 0.45, headReg.g);
 
-    if (outerSkin > 0.005) {
-      vec3 ycc = rgb2ycbcr(orig);
-      vec3 refYcc = rgb2ycbcr(uSkinRef);
+    if (headMask > 0.005) {
+      // Compute head-local coords & directional fur flow (outward from nose + slightly downward)
+      vec2 fc = uBoxFrame.xy;
+      vec2 fDelta = vec2((vUv.x - fc.x) * uAspect, vUv.y - fc.y);
+      float lx = (fDelta.x * uBoxFrame.z + fDelta.y * uBoxFrame.w) / max(0.05, uBoxRadii.x);
+      float ly = (-fDelta.x * uBoxFrame.w + fDelta.y * uBoxFrame.z) / max(0.05, uBoxRadii.y);
+      vec2 flowDir = normalize(vec2(fDelta.x * 0.85, fDelta.y * 0.42 + 0.16));
 
-      float chromaDist = length(ycc.yz - refYcc.yz);
-      float skinMatch = 1.0 - smoothstep(0.055, 0.145, chromaDist);
-      float notTooDark = smoothstep(0.04, 0.20, ycc.x);
-      float notGlare = 1.0 - smoothstep(0.88, 0.99, ycc.x);
-      float skinProb = skinMatch * notTooDark * notGlare;
+      // Fuzzy flyaway strands breaking ONLY the person's own silhouette edge!
+      // Sample nearby personHead along the inward fur direction so strands peek 3-7px off the head edge,
+      // while pixels out on the wall/couch remain STRICTLY 0.0!
+      float ang = atan(fDelta.y, fDelta.x);
+      float spikeNoise = vnoise(vec2(ang * 38.0, length(fDelta) * 18.0));
+      float spikeLen = (0.003 + 0.008 * spikeNoise) * (1.0 - smoothstep(0.65, 0.95, personHead));
+      vec2 inwardDir = normalize(fDelta + vec2(0.0001));
+      vec2 flyStageOffset = vec2(inwardDir.x / uAspect, inwardDir.y) * spikeLen;
+      vec2 flyVidOffset = vec2((uMirror > 0.5 ? -flyStageOffset.x : flyStageOffset.x) * uCrop.z, flyStageOffset.y * uCrop.w);
+      vec3 segInward = texture2D(uSegMask, clamp(clampedVidUv - flyVidOffset, 0.001, 0.999)).rgb;
 
-      // Upper boxy fur dome: hides hair/braids naturally with full plush fur!
-      float aboveBrows = smoothstep(uSkullDome.y + uSkullDome.w * 0.42, uSkullDome.y - uSkullDome.w * 0.05, vUv.y);
-      float furDomeBoost = clamp(max(smoothstep(0.06, 0.40, hairProb), 1.0 - skinProb), 0.0, 1.0) * aboveBrows * outerSkin;
+      float fuzzyPerson = max(personHead, segInward.b * smoothstep(0.32, 0.78, spikeNoise));
+      // Hard clamp to person pixels: zero background/wall/couch/clothes tinting!
+      float personClamped = smoothstep(0.18, 0.62, fuzzyPerson) * headMask;
 
-      float mask = clamp(max(innerFace * (0.68 + 0.32 * skinProb), max(outerSkin * skinProb, furDomeBoost)), 0.0, 1.0);
-
-      if (mask > 0.005) {
+      if (personClamped > 0.005) {
+        vec3 ycc = rgb2ycbcr(orig);
+        vec3 refYcc = rgb2ycbcr(uSkinRef);
         float lum = ycc.x;
-        // For hair pixels under the boxy fur dome, synthesize smooth 3D dome luminance so dark braids become fluffy plush!
-        vec2 bp = vec2(
-          (vUv.x - uSkullDome.x) / max(0.01, uSkullDome.z),
-          (vUv.y - uSkullDome.y) / max(0.01, uSkullDome.w)
-        );
-        float domeShade = clamp(0.68 - 0.14 * bp.y - 0.18 * (bp.x * bp.x) - 0.10 * max(0.0, bp.y + 0.3), 0.32, 0.86);
-        float effLum = mix(lum, domeShade, furDomeBoost * 0.88);
-        float shapedLum = pow(clamp(effLum, 0.02, 1.0), 0.90);
+        float refLum = max(0.22, refYcc.x);
+        float chroma = length(ycc.yz - vec2(0.5));
+        float chromaDist = length(ycc.yz - refYcc.yz);
 
-        float fibers = furFibers(vUv, uFiberScale);
-        float fineFibers = furFibers(vUv + vec2(0.013, 0.021), uFiberScale * 1.9);
-        float microShade = 1.0 + (fibers * 0.72 + fineFibers * 0.28) * uFiberStrength * (1.0 + furDomeBoost * 0.55);
+        // 1. Protect eyeglasses frames & bright specular lens glare in eye band!
+        float inEyeBand = smoothstep(0.24, 0.06, abs(ly + 0.15)) * smoothstep(1.15, 0.78, abs(lx));
+        vec3 dR = texture2D(uVideo, clamp(clampedVidUv + vec2(0.004, 0.0), 0.001, 0.999)).rgb;
+        vec3 dD = texture2D(uVideo, clamp(clampedVidUv + vec2(0.0, 0.004), 0.001, 0.999)).rgb;
+        float edgeGrad = length(orig - dR) + length(orig - dD);
+        float brightGlare = smoothstep(0.76, 0.93, lum) * smoothstep(0.035, 0.095, chromaDist);
+        float rimFrame = smoothstep(0.18, 0.36, edgeGrad) * smoothstep(0.04, 0.11, chromaDist);
+        float glassesProtect = clamp(max(brightGlare, rimFrame), 0.0, 1.0) * inEyeBand;
 
+        // 2. Detect beard / facial hair in lower face (keep dark hair with subtle color tint!)
+        float inBeardZone = smoothstep(0.08, 0.34, ly) * smoothstep(1.08, 0.65, abs(lx));
+        float darkFacialHair = smoothstep(refLum * 0.68, refLum * 0.34, lum) * smoothstep(0.12, 0.02, chroma);
+        float beardMask = clamp(max(smoothstep(0.22, 0.58, hairProb), darkFacialHair), 0.0, 1.0) * inBeardZone;
+
+        // 3. Fur dome ONLY where hair class is confident AND inside the person mask (never on bald background!)
+        float aboveBrows = smoothstep(0.02, -0.35, ly);
+        float hairDome = smoothstep(0.42, 0.76, hairProb) * personClamped * aboveBrows;
+
+        // Compute directional plush fur strands & specular tips
+        vec2 furData = plushFurStrands(vUv, flowDir, uFiberScale * 0.85);
+        float strand = furData.x; // [-0.5 .. +0.5]
+        float tips = furData.y;   // [0 .. 1]
+
+        // Preserve real face luminance & 3D shading contrast (or gentle 3D dome shading on thick dark hair)
+        float domeLum = clamp(0.62 - 0.16 * ly - 0.18 * (lx * lx), 0.28, 0.82);
+        float effLum = mix(lum, max(lum * 1.15, domeLum), hairDome * 0.78);
+        float shapedLum = pow(clamp(effLum, 0.03, 1.0), 1.05);
+
+        // Rich plush fur base (with optional patchy Unicorn variation)
         vec3 furBase = uTintColor;
         if (uPatchy > 0.01) {
           float patchN = vnoise(vUv * vec2(uAspect, 1.0) * 6.5 + vec2(3.1, 7.4));
@@ -323,19 +355,33 @@ void main() {
           furBase = mix(uTintColor, lightPatch, patchMask * uPatchy);
         }
 
-        vec3 shadedFur = furBase * (0.14 + 0.96 * shapedLum) * microShade;
+        // Strong tactile plush fiber contrast: dark roots -> bright sunlit fur tips!
+        float fiberBoost = max(0.48, uFiberStrength * 2.35);
+        float rootToTip = clamp(1.0 + strand * fiberBoost * 1.35, 0.56, 1.34);
 
-        float sheen = smoothstep(0.56, 0.94, effLum) * (0.10 + 0.12 * max(0.0, fibers));
-        shadedFur = mix(shadedFur, mix(furBase, vec3(1.0), 0.55), sheen);
+        vec3 darkRoot = furBase * vec3(0.55, 0.50, 0.60);
+        vec3 litPlush = mix(darkRoot, furBase * 1.12, smoothstep(-0.35, 0.35, strand));
+        vec3 shadedFur = litPlush * (0.14 + 0.98 * shapedLum) * rootToTip;
 
-        vec3 warmFill = furBase * vec3(0.35, 0.30, 0.36) * (1.0 - effLum) * 0.16;
-        shadedFur = clamp(shadedFur + warmFill, 0.0, 1.0);
+        // Bright velvety plush tip highlights
+        vec3 tipColor = mix(furBase, vec3(1.0), 0.52);
+        shadedFur = mix(shadedFur, tipColor, tips * (0.14 + 0.16 * shapedLum));
 
-        float edgeFuzzy = smoothstep(0.0, 0.45, mask) * (1.0 - smoothstep(0.55, 1.0, mask));
-        float flyaway = (vnoise(vUv * vec2(uAspect, 1.0) * 95.0) - 0.5) * 0.34 * edgeFuzzy;
-        float finalMix = clamp((mask + flyaway) * uTintStrength, 0.0, 1.0);
+        // Soft plush rim light around the outer person silhouette!
+        float rimBand = smoothstep(0.94, 0.40, personHead) * smoothstep(0.10, 0.48, fuzzyPerson);
+        vec3 rimColor = mix(furBase, vec3(1.0, 0.98, 1.0), 0.58);
+        shadedFur = mix(shadedFur, rimColor, rimBand * 0.42);
 
-        orig = mix(orig, shadedFur, finalMix);
+        // Keep beards as dark natural hair with only a subtle plush color tint
+        vec3 tintedBeard = mix(orig, orig * mix(vec3(0.85), furBase * 1.35, 0.32) + furBase * 0.05, 0.65);
+        vec3 targetColor = mix(shadedFur, tintedBeard, beardMask * 0.88);
+
+        // Final mix: strictly person-clamped, glasses untouched!
+        float finalMix = clamp(personClamped * (1.0 - glassesProtect * 0.88) * uTintStrength, 0.0, 1.0);
+        // Slightly gentler tint on beard so dark hair texture stays crisp
+        finalMix = mix(finalMix, finalMix * 0.55, beardMask * 0.75);
+
+        orig = mix(orig, clamp(targetColor, 0.0, 1.0), finalMix);
       }
     }
   }
@@ -370,6 +416,7 @@ export class FaceWarper {
     this.hairMaskCanvas.height = 256;
     this.hairMaskCtx = this.hairMaskCanvas.getContext("2d");
     this.hairMaskImgData = null;
+    this.segMaskReady = false;
 
     this.sampleCanvas = document.createElement("canvas");
     this.sampleCanvas.width = 64;
@@ -432,7 +479,7 @@ export class FaceWarper {
 
     this.uVideo = gl.getUniformLocation(prog, "uVideo");
     this.uMask = gl.getUniformLocation(prog, "uMask");
-    this.uHairMask = gl.getUniformLocation(prog, "uHairMask");
+    this.uSegMask = gl.getUniformLocation(prog, "uSegMask");
     this.uCrop = gl.getUniformLocation(prog, "uCrop");
     this.uMirror = gl.getUniformLocation(prog, "uMirror");
     this.uAspect = gl.getUniformLocation(prog, "uAspect");
@@ -459,6 +506,7 @@ export class FaceWarper {
     this.uFiberStrength = gl.getUniformLocation(prog, "uFiberStrength");
     this.uFiberScale = gl.getUniformLocation(prog, "uFiberScale");
     this.uPatchy = gl.getUniformLocation(prog, "uPatchy");
+    this.uHasSegMask = gl.getUniformLocation(prog, "uHasSegMask");
   }
 
   compile(type, src) {
@@ -480,6 +528,45 @@ export class FaceWarper {
     }
   }
 
+  // Pack MediaPipe selfie_multiclass (0=bg, 1=hair, 2=body-skin, 3=face-skin, 4=clothes, 5=others/glasses)
+  // into RGBA: R=hair, G=faceSkin+bodySkin, B=personHead (strictly excludes bg, clothes, accessories!)
+  updateMulticlassMask(bg, hair, bodySkin, faceSkin, clothes, others, width, height) {
+    if (!bg || !hair || !faceSkin || !width || !height) return;
+    if (this.hairMaskCanvas.width !== width || this.hairMaskCanvas.height !== height) {
+      this.hairMaskCanvas.width = width;
+      this.hairMaskCanvas.height = height;
+      this.hairMaskImgData = this.hairMaskCtx.createImageData(width, height);
+    }
+    if (!this.hairMaskImgData) {
+      this.hairMaskImgData = this.hairMaskCtx.createImageData(width, height);
+    }
+    const out = this.hairMaskImgData.data;
+    const len = width * height;
+    for (let i = 0; i < len; i++) {
+      const pBg = bg[i];
+      const pHair = hair[i];
+      const pBody = bodySkin[i];
+      const pFace = faceSkin[i];
+      const pClothes = clothes[i];
+      const pOthers = others[i];
+
+      const skin = Math.min(1.0, pFace + pBody * 0.80);
+      const rawHead = Math.min(1.0, pHair + skin);
+      // Strictly suppress background, clothes, and accessories (glasses)
+      const nonHead = Math.min(1.0, pBg + pClothes + pOthers);
+      const personHead = Math.max(0.0, Math.min(1.0, rawHead * (1.0 - nonHead * 0.98)));
+
+      const p = i * 4;
+      out[p] = Math.round(Math.max(0, Math.min(1, pHair)) * 255);
+      out[p + 1] = Math.round(Math.max(0, Math.min(1, skin)) * 255);
+      out[p + 2] = Math.round(personHead * 255);
+      out[p + 3] = 255;
+    }
+    this.hairMaskCtx.putImageData(this.hairMaskImgData, 0, 0);
+    this.segMaskReady = true;
+  }
+
+  // Fallback for 2-class hair segmenter
   updateHairMaskFromFloatArray(floatData, width, height) {
     if (!floatData || !width || !height) return;
     if (this.hairMaskCanvas.width !== width || this.hairMaskCanvas.height !== height) {
@@ -496,11 +583,12 @@ export class FaceWarper {
       const v = Math.max(0, Math.min(255, Math.round(floatData[i] * 255)));
       const p = i * 4;
       out[p] = v;
-      out[p + 1] = v;
+      out[p + 1] = 0;
       out[p + 2] = v;
       out[p + 3] = 255;
     }
     this.hairMaskCtx.putImageData(this.hairMaskImgData, 0, 0);
+    this.segMaskReady = true;
   }
 
   updateSceneAndSkinRef(videoEl, rawLandmarksList) {
@@ -513,7 +601,6 @@ export class FaceWarper {
       this.sampleCtx.drawImage(videoEl, 0, 0, sw, sh);
       const data = this.sampleCtx.getImageData(0, 0, sw, sh).data;
 
-      // 1. Overall scene brightness & color temperature
       let tr = 0, tg = 0, tb = 0, tn = 0;
       for (let i = 0; i < data.length; i += 16) {
         tr += data[i];
@@ -535,7 +622,6 @@ export class FaceWarper {
         this.sceneLighting.b = this.sceneLighting.b * (1 - a) + (0.65 + 0.35 * (mb / maxC)) * a;
       }
 
-      // 2. Sample 4 room background corners for smooth bilinear background inpainting
       const sampleRegion = (x0, x1, y0, y1) => {
         let r = 0, g = 0, b = 0, n = 0;
         for (let y = y0; y < y1; y++) {
@@ -566,7 +652,6 @@ export class FaceWarper {
       blend3(this.smoothedBgBL, bl);
       blend3(this.smoothedBgBR, br);
 
-      // 3. Natural forehead/cheek skin tone reference
       if (rawLandmarksList && rawLandmarksList.length > 0) {
         const lm = rawLandmarksList[0];
         const idxs = [151, 10, 50, 280, 6];
@@ -643,7 +728,6 @@ export class FaceWarper {
     };
   }
 
-  // Exact CPU mirror of GLSL computeBoxOffset (inverse offset)
   computeBoxOffsetCPU(x, y, bw, aspect) {
     if (!bw) return { x: 0, y: 0 };
 
@@ -732,7 +816,7 @@ export class FaceWarper {
     return [domeCx, domeCy, domeRx, domeRy];
   }
 
-  // Squared boxy plush silhouette mask + fluffy boxy fur dome
+  // Head + upper-neck region mask (intersected with MediaPipe personHead in shader so background is NEVER tinted!)
   updateSkinMask(facesStageUV, controls, aspect, warpCfg = null) {
     const mctx = this.maskCtx;
     const mw = this.maskCanvas.width;
@@ -749,13 +833,6 @@ export class FaceWarper {
       return { x: w.x * mw, y: w.y * mh };
     };
 
-    const box = (warpCfg && warpCfg.box) || {};
-    const boxW = box.boxWidth ?? 1.08;
-    const boxH = box.boxHeight ?? 1.02;
-    const crownDip = box.crownDip ?? 0.06;
-    const earBumps = box.earBumps ?? 0.0;
-    const neckBlock = box.neckBlock ?? 0.34;
-
     mctx.globalCompositeOperation = "lighter";
 
     for (const lm of facesStageUV) {
@@ -769,62 +846,29 @@ export class FaceWarper {
       const faceH = Math.max(24, Math.hypot(chin.x - fTop.x, chin.y - fTop.y));
       const faceW = Math.max(24, Math.hypot(rightSide.x - leftSide.x, rightSide.y - leftSide.y));
       const cx = (fTop.x + chin.x) * 0.5;
-      const cy = (fTop.y + chin.y) * 0.5 - faceH * 0.06;
+      const cy = (fTop.y + chin.y) * 0.5 - faceH * 0.05;
       const angle = Math.atan2(rEye.y - lEye.y, rEye.x - lEye.x);
 
-      const halfW = faceW * 0.62 * Math.max(0.94, Math.min(1.24, boxW));
-      const topH = faceH * 0.72 * Math.max(0.92, Math.min(1.16, boxH));
-      const botH = faceH * 0.56;
-      const cornerR = Math.min(halfW, topH) * 0.28;
-      const dipY = topH * crownDip * 0.42;
-      const earH = topH * earBumps * 0.40;
+      // Generous head + upper-neck bounding region (clamped strictly to personHead in shader!)
+      const halfW = faceW * 0.85;
+      const topH = faceH * 0.92;
+      const botH = faceH * 0.72;
 
-      const drawBoxySilhouette = (scaleX, scaleY) => {
-        const hw = halfW * scaleX;
-        const th = topH * scaleY;
-        const bh = botH * scaleY;
-        const cr = cornerR * Math.min(scaleX, scaleY);
-
-        mctx.save();
-        mctx.translate(cx, cy);
-        mctx.rotate(angle);
-
-        mctx.beginPath();
-        // Start top-left rounded corner (raised if earBumps > 0)
-        mctx.moveTo(-hw, -th + cr - earH * 0.35);
-        mctx.quadraticCurveTo(-hw, -th - earH, -hw + cr * 1.15, -th - earH * 0.55);
-        // Flat or dipped top crown edge across to top-right ear/corner
-        mctx.quadraticCurveTo(0, -th + dipY, hw - cr * 1.15, -th - earH * 0.55);
-        mctx.quadraticCurveTo(hw, -th - earH, hw, -th + cr - earH * 0.35);
-        // Straight vertical right wall down to wide square jaw
-        mctx.lineTo(hw * 1.03, bh - cr * 0.7);
-        mctx.quadraticCurveTo(hw * 1.03, bh, hw - cr * 0.85, bh);
-        // Flat wide square chin/jaw bottom
-        mctx.lineTo(-hw + cr * 0.85, bh);
-        mctx.quadraticCurveTo(-hw * 1.03, bh, -hw * 1.03, bh - cr * 0.7);
-        // Straight vertical left wall back up
-        mctx.closePath();
-        mctx.fill();
-
-        // Chunky Fuggler neck/shoulder block (no narrow neck!)
-        if (scaleX > 0.98) {
-          const neckW = hw * (0.86 + neckBlock * 0.25);
-          const neckLen = faceH * 0.44;
-          mctx.beginPath();
-          mctx.rect(-neckW, bh - cr * 0.4, neckW * 2, neckLen);
-          mctx.fill();
-        }
-
-        mctx.restore();
-      };
-
-      // Green channel: full outer boxy plush silhouette + fluffy fur dome + neck block
-      mctx.fillStyle = "rgb(0, 255, 0)";
-      drawBoxySilhouette(1.04, 1.04);
-
-      // Red channel: inner boxy face core
-      mctx.fillStyle = "rgb(255, 0, 0)";
-      drawBoxySilhouette(0.95, 0.94);
+      const rxE = halfW;
+      const ryE = (topH + botH) * 0.5;
+      mctx.save();
+      mctx.translate(cx, cy - faceH * 0.06);
+      mctx.rotate(angle);
+      mctx.scale(1, ryE / Math.max(1, rxE));
+      const grad = mctx.createRadialGradient(0, 0, rxE * 0.62, 0, 0, rxE);
+      grad.addColorStop(0.0, "rgba(255, 255, 0, 1)");
+      grad.addColorStop(0.75, "rgba(255, 255, 0, 0.92)");
+      grad.addColorStop(1.0, "rgba(255, 255, 0, 0)");
+      mctx.fillStyle = grad;
+      mctx.beginPath();
+      mctx.arc(0, 0, rxE, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.restore();
     }
 
     mctx.globalCompositeOperation = "source-over";
@@ -871,7 +915,6 @@ export class FaceWarper {
         }
       };
 
-      // Subtle character asymmetry + nose/jaw accents (boxy analytic warp drives the main silhouette!)
       const skullR = faceW * 0.56;
       add(
         leftTemple.x - rx * faceW * 0.08 - ux * faceW * 0.14,
@@ -954,14 +997,12 @@ export class FaceWarper {
     let ox = 0;
     let oy = 0;
 
-    // 1. Boxy analytic warp (negated inverse offset = forward displacement)
     if (this.lastBoxWarp) {
       const bo = this.computeBoxOffsetCPU(x, y, this.lastBoxWarp, aspect);
       ox -= bo.x;
       oy -= bo.y;
     }
 
-    // 2. Fine radial controls
     for (let i = 0; i < controls.length; i++) {
       const c = controls[i];
       const dx = x - c.cx;
@@ -994,21 +1035,20 @@ export class FaceWarper {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.maskCanvas);
     }
 
-    const needHairMask = Boolean((baldOpts && baldOpts.enabled) || furOpts);
+    const needSegMask = Boolean((baldOpts && baldOpts.enabled) || furOpts);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.hairMaskTex);
-    if (needHairMask) {
+    if (needSegMask && this.segMaskReady) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.hairMaskCanvas);
     }
 
     gl.uniform1i(this.uVideo, 0);
     gl.uniform1i(this.uMask, 1);
-    gl.uniform1i(this.uHairMask, 2);
+    gl.uniform1i(this.uSegMask, 2);
     gl.uniform4f(this.uCrop, crop.x, crop.y, crop.w, crop.h);
     gl.uniform1f(this.uMirror, mirror ? 1.0 : 0.0);
     gl.uniform1f(this.uAspect, aspect);
 
-    // Analytic Boxy Head Warp uniforms
     const bw = this.lastBoxWarp;
     if (bw) {
       gl.uniform1f(this.uBoxEnabled, 1.0);
@@ -1020,7 +1060,8 @@ export class FaceWarper {
       gl.uniform1f(this.uBoxEnabled, 0.0);
     }
 
-    const eraseOutside = (baldOpts && baldOpts.enabled) || Boolean(furOpts) ? 1.0 : 0.0;
+    // Only erase stray outside hair in Bald mode (NEVER touch background in Fur mode!)
+    const eraseOutside = baldOpts && baldOpts.enabled && !furOpts ? 1.0 : 0.0;
     const dome = baldOpts && baldOpts.dome ? baldOpts.dome : [0, 0, 0, 0];
     gl.uniform1f(this.uEraseHairOutside, eraseOutside);
     gl.uniform4f(this.uSkullDome, dome[0], dome[1], dome[2], dome[3]);
@@ -1041,6 +1082,7 @@ export class FaceWarper {
     gl.uniform1f(this.uFiberStrength, fiberStrength);
     gl.uniform1f(this.uFiberScale, fiberScale);
     gl.uniform1f(this.uPatchy, patchy);
+    gl.uniform1f(this.uHasSegMask, this.segMaskReady ? 1.0 : 0.0);
 
     const count = Math.min(controls.length, MAX_CONTROLS);
     gl.uniform1i(this.uCount, count);

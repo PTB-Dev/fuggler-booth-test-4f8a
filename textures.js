@@ -385,3 +385,63 @@ export function createHairTuftTexture(baseColor, highlightColor, rootColor) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Soft-feathered fleshy lip cushion texture (NO hard outer boundary or black outline!)
+ * Outer edge fades smoothly to alpha=0 so the 3D mouth melts naturally into the kid's real lips.
+ */
+export function createFeatheredLipTexture() {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Soft outer skin-blend shadow + fleshy lip ring
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+
+  // Draw concentric soft feathered ellipses creating a thick fleshy lip rim around a transparent center hole
+  ctx.save();
+  // Outer soft lip cushion
+  const grad = ctx.createRadialGradient(cx, cy, h * 0.28, cx, cy, h * 0.50);
+  grad.addColorStop(0.0, "rgba(255, 255, 255, 0)");
+  grad.addColorStop(0.32, "rgba(170, 95, 108, 0.0)");
+  grad.addColorStop(0.46, "rgba(235, 175, 186, 0.98)");
+  grad.addColorStop(0.66, "rgba(255, 222, 228, 0.94)");
+  grad.addColorStop(0.84, "rgba(215, 160, 172, 0.48)");
+  grad.addColorStop(1.0, "rgba(180, 125, 138, 0)");
+
+  ctx.translate(cx, cy);
+  ctx.scale(w / h, 1);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, h * 0.50, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createFeatheredCavityTexture() {
+  const s = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext("2d");
+  const grad = ctx.createRadialGradient(s * 0.5, s * 0.5, s * 0.22, s * 0.5, s * 0.5, s * 0.50);
+  grad.addColorStop(0.0, "rgba(28, 7, 13, 1.0)");
+  grad.addColorStop(0.70, "rgba(16, 4, 8, 0.98)");
+  grad.addColorStop(0.88, "rgba(38, 12, 18, 0.75)");
+  grad.addColorStop(1.0, "rgba(38, 12, 18, 0.0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

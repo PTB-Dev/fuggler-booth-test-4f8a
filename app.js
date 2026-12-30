@@ -1,25 +1,31 @@
 /**
- * Monster Booth (Fuggler-Style Photorealistic 3D AR Face Filter)
- * Live iPhone Safari + Desktop camera AR filter powered by:
- * - MediaPipe Face Landmarker (478 landmarks + blendshapes, up to 2 faces)
- * - WebGL Gaussian Face Warp + Luminance-Preserving Plush Fur Shader
- * - Three.js 3D PBR Overlay Renderer (lit 3D glass doll eyes, 3D buttons, 3D glasses,
- *   3D curved human teeth & wet pink gums, dynamic scene lighting & subtle camera grain)
+ * Monster Booth (Fuggler-Style 3D AR Face Filter)
+ * - MediaPipe FaceLandmarker + ImageSegmenter (hair_segmenter for realistic bald scalp)
+ * - WebGL Gaussian Face Warp + Bald Scalp Shader + Optional Plush Fur Shader
+ * - Three.js 3D PBR Overlays (lit 3D glass doll eyes, 3D buttons, 3D glasses,
+ *   8 distinct 3D teeth sets with soft-blended lips, 7 photoreal funny hair pieces)
+ * - Clear "Fur Color" on/off toggle so every look works on natural skin OR colored plush fur
  */
 
-import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
+import {
+  FaceLandmarker,
+  ImageSegmenter,
+  FilesetResolver
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
 import { VARIANTS } from "./variants.js";
 import { FaceWarper } from "./warp.js";
 import { ThreeFaceRenderer, extractSmoothBlendshapes } from "./threeRenderer.js";
 
 const WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm";
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const FACE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const HAIR_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite";
 
 // DOM
 const stage = document.getElementById("stage");
 const ctx = stage.getContext("2d", { willReadFrequently: true });
 const video = document.getElementById("cameraVideo");
 const statusPill = document.getElementById("statusPill");
+const furToggleBtn = document.getElementById("furToggleBtn");
 const startOverlay = document.getElementById("startOverlay");
 const startBtn = document.getElementById("startBtn");
 const startError = document.getElementById("startError");
@@ -39,14 +45,17 @@ const retakeBtn = document.getElementById("retakeBtn");
 // State
 let activeVariantIndex = 0;
 let filterEnabled = true;
+let furColorEnabled = Boolean(VARIANTS[0].defaultFurOn);
 let facingMode = "user";
 let stream = null;
 let faceLandmarker = null;
+let hairSegmenter = null;
 let warper = null;
 let threeRenderer = null;
 let grainPattern = null;
 let rafId = null;
 let lastVideoTime = -1;
+let lastHairSegTime = -1;
 let smoothedFaces = [];
 let rawLandmarksLatest = [];
 let capturedBlob = null;
@@ -76,6 +85,11 @@ function setStatus(text, tone = "info") {
   statusPill.hidden = !text;
 }
 
+function updateFurToggleUI() {
+  furToggleBtn.classList.toggle("is-on", furColorEnabled);
+  furToggleBtn.querySelector(".fur-state").textContent = furColorEnabled ? "Fur: ON" : "Fur: OFF";
+}
+
 function updateVariantChipsUI() {
   for (let i = 0; i < variantBar.children.length; i++) {
     const el = variantBar.children[i];
@@ -85,6 +99,14 @@ function updateVariantChipsUI() {
       el.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
     }
   }
+}
+
+function selectVariantByIndex(idx) {
+  if (idx < 0 || idx >= VARIANTS.length) return;
+  activeVariantIndex = idx;
+  furColorEnabled = Boolean(VARIANTS[idx].defaultFurOn);
+  updateVariantChipsUI();
+  updateFurToggleUI();
 }
 
 function buildVariantPicker() {
@@ -109,10 +131,7 @@ function buildVariantPicker() {
 
     btn.appendChild(dot);
     btn.appendChild(label);
-    btn.addEventListener("click", () => {
-      activeVariantIndex = idx;
-      updateVariantChipsUI();
-    });
+    btn.addEventListener("click", () => selectVariantByIndex(idx));
     variantBar.appendChild(btn);
   });
 }
@@ -163,30 +182,48 @@ function smoothLandmarks(next, prev, alpha = 0.52) {
   return out;
 }
 
-async function initFaceLandmarker() {
-  if (faceLandmarker) return faceLandmarker;
-  setStatus("Loading face tracker...", "loading");
+async function initTrackers() {
+  if (faceLandmarker && hairSegmenter) return;
+  setStatus("Loading face & hair trackers...", "loading");
   const filesetResolver = await FilesetResolver.forVisionTasks(WASM_ROOT);
-  const opts = {
-    baseOptions: {
-      modelAssetPath: MODEL_URL,
-      delegate: "GPU"
-    },
-    runningMode: "VIDEO",
-    numFaces: 2,
-    outputFaceBlendshapes: true,
-    outputFacialTransformationMatrixes: false,
-    minFaceDetectionConfidence: 0.4,
-    minFacePresenceConfidence: 0.4,
-    minTrackingConfidence: 0.4
-  };
-  try {
-    faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, opts);
-  } catch {
-    opts.baseOptions.delegate = "CPU";
-    faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, opts);
+
+  if (!faceLandmarker) {
+    const faceOpts = {
+      baseOptions: { modelAssetPath: FACE_MODEL_URL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      numFaces: 2,
+      outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: false,
+      minFaceDetectionConfidence: 0.4,
+      minFacePresenceConfidence: 0.4,
+      minTrackingConfidence: 0.4
+    };
+    try {
+      faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, faceOpts);
+    } catch {
+      faceOpts.baseOptions.delegate = "CPU";
+      faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, faceOpts);
+    }
   }
-  return faceLandmarker;
+
+  if (!hairSegmenter) {
+    const hairOpts = {
+      baseOptions: { modelAssetPath: HAIR_MODEL_URL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      outputCategoryMask: false,
+      outputConfidenceMasks: true
+    };
+    try {
+      hairSegmenter = await ImageSegmenter.createFromOptions(filesetResolver, hairOpts);
+    } catch {
+      try {
+        hairOpts.baseOptions.delegate = "CPU";
+        hairSegmenter = await ImageSegmenter.createFromOptions(filesetResolver, hairOpts);
+      } catch (err) {
+        console.warn("Hair segmenter unavailable, falling back to skull dome only:", err);
+      }
+    }
+  }
 }
 
 async function startCamera() {
@@ -229,13 +266,13 @@ async function startCamera() {
 
     startOverlay.hidden = true;
 
-    await initFaceLandmarker();
-    setStatus("Pick a monster!", "ready");
+    await initTrackers();
+    setStatus("Pick a look!", "ready");
     setTimeout(() => {
-      if (statusPill.textContent === "Pick a monster!") {
+      if (statusPill.textContent === "Pick a look!") {
         statusPill.hidden = true;
       }
-    }, 2200);
+    }, 2000);
 
     if (!rafId) {
       rafId = requestAnimationFrame(renderLoop);
@@ -265,11 +302,12 @@ function renderLoop() {
   const mirror = facingMode === "user";
   const crop = computeCoverCrop(vw, vh, sw, sh);
   const variant = VARIANTS[activeVariantIndex];
+  const nowMs = performance.now();
 
   if (faceLandmarker && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
     try {
-      const results = faceLandmarker.detectForVideo(video, performance.now());
+      const results = faceLandmarker.detectForVideo(video, nowMs);
       const rawFaces = results.faceLandmarks || [];
       const rawBlend = results.faceBlendshapes || [];
       rawLandmarksLatest = rawFaces;
@@ -291,27 +329,46 @@ function renderLoop() {
     }
   }
 
+  // Run MediaPipe hair segmentation when Bald is active (throttled ~15fps for silky mobile performance)
+  if (filterEnabled && variant.bald && hairSegmenter && nowMs - lastHairSegTime > 65) {
+    lastHairSegTime = nowMs;
+    try {
+      hairSegmenter.segmentForVideo(video, nowMs, (segRes) => {
+        if (segRes.confidenceMasks && segRes.confidenceMasks.length >= 2) {
+          const hairMask = segRes.confidenceMasks[1];
+          const data = hairMask.getAsFloat32Array();
+          warper.updateHairMaskFromFloatArray(data, hairMask.width, hairMask.height);
+        }
+        segRes.close();
+      });
+    } catch (err) {
+      console.warn("Hair segmentation frame skipped:", err);
+    }
+  }
+
   const aspect = sw / Math.max(1, sh);
   const hasFaces = filterEnabled && smoothedFaces.length > 0;
   const faceLandmarksList = hasFaces ? smoothedFaces.map((f) => f.landmarks) : [];
   const controls = hasFaces ? warper.buildControls(faceLandmarksList, variant.warp, aspect) : [];
 
-  // Sample live scene lighting & natural skin tone from raw video
   warper.updateSceneAndSkinRef(video, rawLandmarksLatest);
 
-  // Update feathered face/ears/neck mask for plush fur shader
-  const furOpts = hasFaces && variant.fur && variant.fur.enabled ? variant.fur : null;
+  const furOpts = hasFaces && furColorEnabled && variant.fur ? variant.fur : null;
   if (furOpts) {
     warper.updateSkinMask(faceLandmarksList, controls, aspect);
   }
 
-  // 1. Render warped + plush-fur-colored video via WebGL
-  warper.render(video, crop, mirror, controls, furOpts);
+  const baldOpts = hasFaces && variant.bald
+    ? { enabled: true, dome: warper.computeSkullDome(faceLandmarksList, controls, aspect) }
+    : null;
 
-  // 2. Blit warped video onto 2D stage canvas
+  // 1. Render warped + optional bald scalp + optional plush fur via WebGL
+  warper.render(video, crop, mirror, controls, furOpts, baldOpts);
+
+  // 2. Blit onto 2D stage canvas
   ctx.drawImage(warper.canvas, 0, 0, sw, sh);
 
-  // 3. Render Three.js 3D PBR overlays (lit eyes/buttons/glasses/teeth/gums/tuft) & composite
+  // 3. Render Three.js 3D PBR overlays (eyes, buttons, glasses, teeth, gums, hair pieces)
   if (hasFaces) {
     threeRenderer.render(
       ctx,
@@ -324,7 +381,6 @@ function renderLoop() {
       warper.getSceneLighting()
     );
 
-    // Slight lens-matching softness on the 3D composite so it matches real camera focus
     ctx.save();
     try {
       ctx.filter = "blur(0.45px)";
@@ -334,7 +390,6 @@ function renderLoop() {
     ctx.drawImage(threeRenderer.canvas, 0, 0, sw, sh);
     ctx.restore();
 
-    // Very subtle camera film grain over the frame to unify 3D overlays with phone camera noise
     if (grainPattern) {
       ctx.save();
       ctx.globalAlpha = 0.032;
@@ -363,7 +418,7 @@ function playShutterClick() {
     osc.start();
     osc.stop(ac.currentTime + 0.075);
   } catch {
-    // Ignore audio restrictions
+    // Ignore
   }
 }
 
@@ -414,6 +469,11 @@ window.addEventListener("resize", resizeStage);
 startBtn.addEventListener("click", startCamera);
 shutterBtn.addEventListener("click", capturePhoto);
 
+furToggleBtn.addEventListener("click", () => {
+  furColorEnabled = !furColorEnabled;
+  updateFurToggleUI();
+});
+
 flipBtn.addEventListener("click", () => {
   facingMode = facingMode === "user" ? "environment" : "user";
   smoothedFaces = [];
@@ -432,11 +492,12 @@ retakeBtn.addEventListener("click", () => {
   previewModal.hidden = true;
 });
 
-// Debug hook for automated testing across all 5 variants
 window.__monsterBooth = {
   getState: () => ({
     facesDetected: smoothedFaces.length,
     filterEnabled,
+    furColorEnabled,
+    hairSegmenterReady: Boolean(hairSegmenter),
     facingMode,
     variant: VARIANTS[activeVariantIndex].id,
     variants: VARIANTS.map((v) => v.id),
@@ -447,10 +508,11 @@ window.__monsterBooth = {
     const idx = typeof idOrIndex === "number"
       ? idOrIndex
       : VARIANTS.findIndex((v) => v.id === idOrIndex);
-    if (idx >= 0 && idx < VARIANTS.length) {
-      activeVariantIndex = idx;
-      updateVariantChipsUI();
-    }
+    if (idx >= 0) selectVariantByIndex(idx);
+  },
+  setFurColorEnabled: (val) => {
+    furColorEnabled = Boolean(val);
+    updateFurToggleUI();
   },
   setFilterEnabled: (val) => {
     filterEnabled = Boolean(val);
@@ -460,5 +522,6 @@ window.__monsterBooth = {
 };
 
 buildVariantPicker();
+updateFurToggleUI();
 resizeStage();
 startCamera();

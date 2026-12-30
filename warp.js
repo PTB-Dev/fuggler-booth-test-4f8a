@@ -1,11 +1,6 @@
 /**
- * WebGL Face & Head Mesh Warper + Realistic Plush Fur Fiber Shader
- * - Smooth radial + directional Gaussian warp anchored to MediaPipe Face Landmarker.
- * - 2-channel feathered face/ears/neck mask with YCbCr skin-likeness gating so hair,
- *   clothes, and background stay natural.
- * - Luminance-preserving color shift + multi-directional anisotropic fur fiber overlay
- *   with soft flyaway edge fuzz.
- * - Real-time scene brightness & color-temperature sampler for Three.js lighting match.
+ * WebGL Face & Head Mesh Warper + Bald Scalp Replacement (MediaPipe Hair Segmenter)
+ * + Realistic Plush Fur Fiber Shader
  */
 
 const MAX_CONTROLS = 12;
@@ -31,6 +26,7 @@ precision highp float;
 
 uniform sampler2D uVideo;
 uniform sampler2D uMask;
+uniform sampler2D uHairMask;
 uniform vec4 uCrop;
 uniform float uMirror;
 uniform float uAspect;
@@ -38,6 +34,12 @@ uniform int uCount;
 uniform vec4 uPoints[${MAX_CONTROLS}];
 uniform vec2 uDirs[${MAX_CONTROLS}];
 
+// Bald scalp uniforms
+uniform float uBaldEnabled;
+uniform vec4 uSkullDome; // (cx, cy, rx, ry) in stage UV
+uniform vec3 uBgColor;   // Sampled room background RGB for inpainting braids/hair outside dome
+
+// Fur recolor uniforms
 uniform float uTintStrength;
 uniform vec3 uTintColor;
 uniform vec3 uSkinRef;
@@ -70,22 +72,17 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Multi-directional plush fur strand pattern (feels like soft short plush fleece, not flat noise)
 float furFibers(vec2 uv, float scale) {
   vec2 p = uv * vec2(uAspect, 1.0) * scale;
-  // Slightly stretched along curved downward/outward fur grain
   float strandA = vnoise(vec2(p.x * 1.9, p.y * 0.42));
   float strandB = vnoise(vec2(p.x * 1.35 + p.y * 0.25, p.y * 0.55) + 17.3);
   float fineFluff = vnoise(p * 2.4 + 5.1);
   return (strandA * 0.48 + strandB * 0.34 + fineFluff * 0.18) - 0.5;
 }
 
-// 9-tap soft Gaussian blur + subtle flyaway edge perturbation on the face+ears+neck mask
 vec2 sampleFeatheredMask(vec2 uv) {
-  // Subtle organic fur-tuft edge perturbation so the border reads as soft plush, not a hard cutout
   float edgeJiggle = (vnoise(uv * vec2(uAspect, 1.0) * 68.0) - 0.5) * 0.009;
   vec2 muv = uv + vec2(edgeJiggle, edgeJiggle * 0.8);
-
   vec2 texel = vec2(0.013 / max(0.5, uAspect), 0.013);
   vec2 sum = texture2D(uMask, muv).rg * 0.24;
   sum += texture2D(uMask, muv + vec2( texel.x,  0.0)).rg * 0.12;
@@ -97,6 +94,17 @@ vec2 sampleFeatheredMask(vec2 uv) {
   sum += texture2D(uMask, muv + vec2( texel.x, -texel.y)).rg * 0.07;
   sum += texture2D(uMask, muv + vec2(-texel.x, -texel.y)).rg * 0.07;
   return sum;
+}
+
+// 5-tap smooth blur of MediaPipe Hair Segmenter confidence mask
+float sampleHairProb(vec2 videoUv) {
+  vec2 t = vec2(0.008, 0.008);
+  float c = texture2D(uHairMask, videoUv).r * 0.40;
+  c += texture2D(uHairMask, videoUv + vec2( t.x,  0.0)).r * 0.15;
+  c += texture2D(uHairMask, videoUv + vec2(-t.x,  0.0)).r * 0.15;
+  c += texture2D(uHairMask, videoUv + vec2( 0.0,  t.y)).r * 0.15;
+  c += texture2D(uHairMask, videoUv + vec2( 0.0, -t.y)).r * 0.15;
+  return c;
 }
 
 void main() {
@@ -132,9 +140,58 @@ void main() {
     uCrop.x + sx * uCrop.z,
     uCrop.y + sy * uCrop.w
   );
+  vec2 clampedVidUv = clamp(videoUv, 0.001, 0.999);
+  vec3 orig = texture2D(uVideo, clampedVidUv).rgb;
 
-  vec3 orig = texture2D(uVideo, clamp(videoUv, 0.001, 0.999)).rgb;
+  // === BALD SCALP REPLACEMENT (MediaPipe Hair Segmenter + 3D Lit Shiny Scalp Dome) ===
+  if (uBaldEnabled > 0.5 && uSkullDome.z > 0.01) {
+    float hairProb = sampleHairProb(clampedVidUv);
+    vec2 d = vec2(
+      (vUv.x - uSkullDome.x) / max(0.01, uSkullDome.z),
+      (vUv.y - uSkullDome.y) / max(0.01, uSkullDome.w)
+    );
+    float r = length(d);
 
+    // 1. Inside the anatomical cranium dome: replace hair/braids with 3D-lit shiny bald scalp!
+    float inDome = smoothstep(1.04, 0.84, r);
+    float aboveBrows = smoothstep(uSkullDome.y + uSkullDome.w * 0.40, uSkullDome.y - uSkullDome.w * 0.02, vUv.y);
+    float lumaPix = dot(orig, vec3(0.299, 0.587, 0.114));
+    float refLuma = max(0.18, dot(uSkinRef, vec3(0.299, 0.587, 0.114)));
+    float darkHairHint = smoothstep(refLuma * 0.78, refLuma * 0.30, lumaPix) * smoothstep(uSkullDome.y + uSkullDome.w * 0.08, uSkullDome.y - uSkullDome.w * 0.30, vUv.y);
+
+    float scalpCover = clamp(max(smoothstep(0.06, 0.52, hairProb), darkHairHint), 0.0, 1.0) * inDome * aboveBrows;
+
+    if (scalpCover > 0.005) {
+      vec3 N = normalize(vec3(d.x * 0.85, d.y * 0.85, sqrt(max(0.08, 1.0 - min(0.92, dot(d, d) * 0.75)))));
+      vec3 L = normalize(vec3(-0.28, -0.42, 0.86));
+      vec3 V = vec3(0.0, 0.0, 1.0);
+      vec3 H = normalize(L + V);
+
+      float ndl = max(0.0, dot(N, L));
+      float rimDark = smoothstep(1.06, 0.45, r);
+      float spec = pow(max(0.0, dot(N, H)), 22.0) * 0.20;
+      float poreNoise = (vnoise(vUv * vec2(uAspect, 1.0) * 240.0) - 0.5) * 0.028;
+
+      vec3 scalpColor = uSkinRef * (0.56 + 0.34 * ndl) * (0.76 + 0.24 * rimDark);
+      scalpColor += vec3(1.0, 0.96, 0.92) * spec * 0.85;
+      scalpColor = clamp(scalpColor + poreNoise, 0.0, 1.0);
+
+      orig = mix(orig, scalpColor, scalpCover);
+    }
+
+    // 2. Outside the bald skull dome: smoothly erase braids/hair sticking out into the background!
+    float outsideDome = smoothstep(0.84, 1.02, r);
+    float aboveShoulders = smoothstep(uSkullDome.y + uSkullDome.w * 1.45, uSkullDome.y + uSkullDome.w * 0.75, vUv.y);
+    float darkTopBraid = smoothstep(refLuma * 0.65, refLuma * 0.22, lumaPix) * smoothstep(uSkullDome.y - uSkullDome.w * 0.15, uSkullDome.y - uSkullDome.w * 0.55, vUv.y);
+    float eraseHair = clamp(max(smoothstep(0.10, 0.42, hairProb), darkTopBraid), 0.0, 1.0) * outsideDome * aboveShoulders;
+    if (eraseHair > 0.005) {
+      // Subtle vertical room gradient so background fill looks natural, not flat
+      vec3 bgFill = uBgColor * (0.92 + 0.14 * (1.0 - vUv.y));
+      orig = mix(orig, clamp(bgFill, 0.0, 1.0), eraseHair);
+    }
+  }
+
+  // === OPTIONAL PLUSH FUR COLOR SHIFT ===
   if (uTintStrength > 0.005) {
     vec2 m = sampleFeatheredMask(vUv);
     float coreFace = m.r;
@@ -150,12 +207,10 @@ void main() {
       float coreSkin = smoothstep(0.19, 0.065, chromaDist) * smoothstep(0.50, 0.16, lumaDiff);
       float extSkin = smoothstep(0.135, 0.045, chromaDist) * smoothstep(0.46, 0.14, lumaDiff);
 
-      // Protect dark hair/braids and very bright white shirt collars
       float notPureHair = smoothstep(0.055, 0.175, pixYCC.x);
       float maskAlpha = max(coreFace * mix(0.35, 1.0, coreSkin), extZone * extSkin) * notPureHair;
       maskAlpha = clamp(maskAlpha, 0.0, 1.0);
 
-      // Luminance-preserving plush color transfer (preserves real nose/cheek/forehead lighting & texture!)
       float luma = pixYCC.x;
       float refLuma = max(0.18, refYCC.x);
       float relLuma = clamp(luma / refLuma, 0.10, 1.85);
@@ -168,13 +223,10 @@ void main() {
         ? mix(deepShadow, midColor, pow(relLuma, 0.88))
         : mix(midColor, highlight, smoothstep(1.0, 1.72, relLuma));
 
-      // Apply multi-directional plush fur fibers + soft velvety rim sheen
       if (uFiberStrength > 0.001) {
         float fibers = furFibers(warpedStageUv, uFiberScale);
-        // Stronger fur texture near cheeks/edges, slightly subtler across center nose/eyes for recognizability
         float edgeBoost = mix(1.25, 0.85, coreFace);
         colored = clamp(colored * (1.0 + fibers * uFiberStrength * edgeBoost), 0.0, 1.0);
-        // Soft fuzzy rim light along the outer feathered edge of the fur mask
         float rimMask = smoothstep(0.15, 0.55, maskAlpha) * (1.0 - smoothstep(0.55, 0.92, maskAlpha));
         colored = mix(colored, highlight, rimMask * 0.16);
       }
@@ -204,9 +256,7 @@ export class FaceWarper {
     this.canvas = document.createElement("canvas");
     const opts = { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: "high-performance" };
     this.gl = this.canvas.getContext("webgl", opts) || this.canvas.getContext("experimental-webgl", opts);
-    if (!this.gl) {
-      throw new Error("WebGL not supported in this browser");
-    }
+    if (!this.gl) throw new Error("WebGL not supported");
 
     const gl = this.gl;
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
@@ -228,43 +278,58 @@ export class FaceWarper {
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    this.tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const makeTex = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return t;
+    };
+
+    this.tex = makeTex();
+    this.maskTex = makeTex();
+    this.hairMaskTex = makeTex();
 
     this.maskCanvas = document.createElement("canvas");
     this.maskCanvas.width = 160;
     this.maskCanvas.height = 320;
     this.maskCtx = this.maskCanvas.getContext("2d");
-
-    this.maskTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.maskCanvas);
 
-    // Tiny raw video sampler for natural skin RGB + scene lighting/color-temp
+    // Hair segmentation mask canvas (updated from MediaPipe hair_segmenter)
+    this.hairMaskCanvas = document.createElement("canvas");
+    this.hairMaskCanvas.width = 128;
+    this.hairMaskCanvas.height = 128;
+    this.hairMaskCtx = this.hairMaskCanvas.getContext("2d");
+    this.hairMaskImgData = null;
+    gl.bindTexture(gl.TEXTURE_2D, this.hairMaskTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.hairMaskCanvas);
+
+    // Raw video sampler for natural skin tone, scene lighting, and room background color
     this.sampleCanvas = document.createElement("canvas");
     this.sampleCanvas.width = 48;
     this.sampleCanvas.height = 48;
     this.sampleCtx = this.sampleCanvas.getContext("2d", { willReadFrequently: true });
     this.smoothedSkinRef = [0.62, 0.44, 0.36];
+    this.smoothedBgColor = [0.45, 0.46, 0.42];
     this.sceneLighting = { brightness: 1.0, tint: [1.0, 0.98, 0.96] };
     this.sampleFrameCount = 0;
 
     this.uVideo = gl.getUniformLocation(prog, "uVideo");
     this.uMask = gl.getUniformLocation(prog, "uMask");
+    this.uHairMask = gl.getUniformLocation(prog, "uHairMask");
     this.uCrop = gl.getUniformLocation(prog, "uCrop");
     this.uMirror = gl.getUniformLocation(prog, "uMirror");
     this.uAspect = gl.getUniformLocation(prog, "uAspect");
     this.uCount = gl.getUniformLocation(prog, "uCount");
     this.uPoints = gl.getUniformLocation(prog, "uPoints");
     this.uDirs = gl.getUniformLocation(prog, "uDirs");
+    this.uBaldEnabled = gl.getUniformLocation(prog, "uBaldEnabled");
+    this.uSkullDome = gl.getUniformLocation(prog, "uSkullDome");
+    this.uBgColor = gl.getUniformLocation(prog, "uBgColor");
     this.uTintStrength = gl.getUniformLocation(prog, "uTintStrength");
     this.uTintColor = gl.getUniformLocation(prog, "uTintColor");
     this.uSkinRef = gl.getUniformLocation(prog, "uSkinRef");
@@ -280,19 +345,39 @@ export class FaceWarper {
       this.canvas.width = width;
       this.canvas.height = height;
       this.gl.viewport(0, 0, width, height);
-
       const aspect = width / Math.max(1, height);
       const mh = 256;
-      const mw = Math.max(96, Math.round(mh * aspect));
-      this.maskCanvas.width = mw;
+      this.maskCanvas.width = Math.max(96, Math.round(mh * aspect));
       this.maskCanvas.height = mh;
     }
   }
 
   /**
-   * Sample both the kid's natural skin RGB and overall scene brightness + color temperature
-   * directly from the raw camera video.
+   * Upload MediaPipe hair_segmenter confidence float array into hairMaskCanvas
    */
+  updateHairMaskFromFloatArray(floatArr, width, height) {
+    if (!floatArr || !width || !height) return;
+    if (this.hairMaskCanvas.width !== width || this.hairMaskCanvas.height !== height) {
+      this.hairMaskCanvas.width = width;
+      this.hairMaskCanvas.height = height;
+      this.hairMaskImgData = this.hairMaskCtx.createImageData(width, height);
+    }
+    if (!this.hairMaskImgData) {
+      this.hairMaskImgData = this.hairMaskCtx.createImageData(width, height);
+    }
+    const dst = this.hairMaskImgData.data;
+    const len = Math.min(floatArr.length, width * height);
+    for (let i = 0; i < len; i++) {
+      const v = Math.max(0, Math.min(255, Math.round(floatArr[i] * 255)));
+      const p = i * 4;
+      dst[p] = v;
+      dst[p + 1] = v;
+      dst[p + 2] = v;
+      dst[p + 3] = 255;
+    }
+    this.hairMaskCtx.putImageData(this.hairMaskImgData, 0, 0);
+  }
+
   updateSceneAndSkinRef(videoEl, rawLandmarksList) {
     this.sampleFrameCount++;
     if (this.sampleFrameCount % 4 !== 1 && this.sampleFrameCount > 6) return;
@@ -303,7 +388,7 @@ export class FaceWarper {
       this.sampleCtx.drawImage(videoEl, 0, 0, sw, sh);
       const data = this.sampleCtx.getImageData(0, 0, sw, sh).data;
 
-      // 1. Scene brightness & color temperature (average over frame)
+      // 1. Scene brightness & color temp
       let sr = 0, sg = 0, sb = 0, count = 0;
       for (let i = 0; i < data.length; i += 16) {
         sr += data[i];
@@ -317,7 +402,6 @@ export class FaceWarper {
         const avgB = sb / (count * 255);
         const luma = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
         const maxC = Math.max(0.15, avgR, avgG, avgB);
-        // Gentle color temp tint (clamped so it looks natural, never neon)
         const tr = 0.72 + 0.28 * (avgR / maxC);
         const tg = 0.72 + 0.28 * (avgG / maxC);
         const tb = 0.72 + 0.28 * (avgB / maxC);
@@ -329,10 +413,28 @@ export class FaceWarper {
         this.sceneLighting.tint[2] = this.sceneLighting.tint[2] * (1 - a) + tb * a;
       }
 
-      // 2. Natural skin tone reference at cheek/forehead landmarks
+      // 2. Sample room background from upper-left & upper-right corners (for bald braid cleanup)
+      let bgr = 0, bgg = 0, bgb = 0, bgn = 0;
+      for (let y = 1; y <= 5; y++) {
+        for (const x of [1, 2, 3, sw - 4, sw - 3, sw - 2]) {
+          const off = (y * sw + x) * 4;
+          bgr += data[off] / 255;
+          bgg += data[off + 1] / 255;
+          bgb += data[off + 2] / 255;
+          bgn++;
+        }
+      }
+      if (bgn > 0) {
+        const a = this.sampleFrameCount <= 4 ? 0.6 : 0.18;
+        this.smoothedBgColor[0] = this.smoothedBgColor[0] * (1 - a) + (bgr / bgn) * a;
+        this.smoothedBgColor[1] = this.smoothedBgColor[1] * (1 - a) + (bgg / bgn) * a;
+        this.smoothedBgColor[2] = this.smoothedBgColor[2] * (1 - a) + (bgb / bgn) * a;
+      }
+
+      // 3. Natural forehead/cheek skin tone reference
       if (rawLandmarksList && rawLandmarksList.length > 0) {
         const lm = rawLandmarksList[0];
-        const idxs = [151, 50, 280, 6];
+        const idxs = [151, 10, 50, 280, 6];
         let rSum = 0, gSum = 0, bSum = 0, n = 0;
         for (const idx of idxs) {
           const p = lm[idx];
@@ -361,6 +463,24 @@ export class FaceWarper {
     return this.sceneLighting;
   }
 
+  computeSkullDome(facesStageUV, controls, aspect) {
+    if (!facesStageUV || !facesStageUV.length) return [0, 0, 0, 0];
+    const lm = facesStageUV[0];
+    const fTop = this.mapPointForward(lm[10].x, lm[10].y, controls, aspect);
+    const chin = this.mapPointForward(lm[152].x, lm[152].y, controls, aspect);
+    const lTemple = this.mapPointForward(lm[54].x, lm[54].y, controls, aspect);
+    const rTemple = this.mapPointForward(lm[284].x, lm[284].y, controls, aspect);
+
+    const faceH = Math.max(0.12, Math.hypot(chin.x - fTop.x, chin.y - fTop.y));
+    const templeW = Math.max(0.12, Math.hypot(rTemple.x - lTemple.x, rTemple.y - lTemple.y));
+
+    const domeCx = (lTemple.x + rTemple.x) * 0.5;
+    const domeCy = fTop.y - faceH * 0.02;
+    const domeRx = templeW * 0.64;
+    const domeRy = faceH * 0.40;
+    return [domeCx, domeCy, domeRx, domeRy];
+  }
+
   updateSkinMask(facesStageUV, controls, aspect) {
     const mctx = this.maskCtx;
     const mw = this.maskCanvas.width;
@@ -387,7 +507,6 @@ export class FaceWarper {
       const fSpanH = Math.max(20, Math.hypot(fBot.x - fTop.x, fBot.y - fTop.y));
       const fUpX = (fTop.x - fBot.x) / fSpanH;
       const fUpY = (fTop.y - fBot.y) / fSpanH;
-      // Extend upper forehead contour upward toward real hairline (YCbCr hair gate keeps braids natural!)
       const ovalPts = rawOval.map((pt) => {
         if (pt.y < fMidY) {
           const tUp = Math.max(0, Math.min(1, (fMidY - pt.y) / (fSpanH * 0.52)));
@@ -397,22 +516,20 @@ export class FaceWarper {
         return pt;
       });
 
-      const forehead = toMaskPt(lm[10]);
-      const chin = toMaskPt(lm[152]);
+      const forehead = fTop;
+      const chin = fBot;
       const leftSide = toMaskPt(lm[234]);
       const rightSide = toMaskPt(lm[454]);
       const leftJaw = toMaskPt(lm[172]);
       const rightJaw = toMaskPt(lm[397]);
 
-      const faceH = Math.max(20, Math.hypot(chin.x - forehead.x, chin.y - forehead.y));
+      const faceH = fSpanH;
       const faceW = Math.max(20, Math.hypot(rightSide.x - leftSide.x, rightSide.y - leftSide.y));
       const cx = (forehead.x + chin.x) * 0.5;
       const cy = (forehead.y + chin.y) * 0.5;
-
       const dxDown = (chin.x - forehead.x) / faceH;
       const dyDown = (chin.y - forehead.y) / faceH;
 
-      // GREEN: Extended ears + visible neck + outer face oval
       mctx.fillStyle = "rgb(0, 255, 0)";
       const neckLen = faceH * 0.44;
       mctx.beginPath();
@@ -437,7 +554,6 @@ export class FaceWarper {
       mctx.closePath();
       mctx.fill();
 
-      // RED: Core face oval (inset slightly at hairline)
       mctx.fillStyle = "rgb(255, 0, 0)";
       mctx.beginPath();
       ovalPts.forEach((pt, idx) => {
@@ -589,7 +705,7 @@ export class FaceWarper {
     return { x: x + ox, y: y + oy };
   }
 
-  render(videoEl, crop, mirror, controls, furOpts = null) {
+  render(videoEl, crop, mirror, controls, furOpts = null, baldOpts = null) {
     const gl = this.gl;
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
 
@@ -601,20 +717,33 @@ export class FaceWarper {
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.maskTex);
-    if (furOpts && furOpts.enabled) {
+    if (furOpts) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.maskCanvas);
+    }
+
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.hairMaskTex);
+    if (baldOpts && baldOpts.enabled) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.hairMaskCanvas);
     }
 
     gl.uniform1i(this.uVideo, 0);
     gl.uniform1i(this.uMask, 1);
+    gl.uniform1i(this.uHairMask, 2);
     gl.uniform4f(this.uCrop, crop.x, crop.y, crop.w, crop.h);
     gl.uniform1f(this.uMirror, mirror ? 1.0 : 0.0);
     gl.uniform1f(this.uAspect, aspect);
 
-    const strength = furOpts && furOpts.enabled ? furOpts.strength : 0.0;
-    const rgb = furOpts && furOpts.enabled ? furOpts.rgb : [1, 1, 1];
-    const fiberStrength = furOpts && furOpts.enabled ? furOpts.fiberStrength : 0.0;
-    const fiberScale = furOpts && furOpts.enabled ? furOpts.fiberScale : 160.0;
+    const baldOn = baldOpts && baldOpts.enabled ? 1.0 : 0.0;
+    const dome = baldOpts && baldOpts.dome ? baldOpts.dome : [0, 0, 0, 0];
+    gl.uniform1f(this.uBaldEnabled, baldOn);
+    gl.uniform4f(this.uSkullDome, dome[0], dome[1], dome[2], dome[3]);
+    gl.uniform3f(this.uBgColor, this.smoothedBgColor[0], this.smoothedBgColor[1], this.smoothedBgColor[2]);
+
+    const strength = furOpts ? furOpts.strength : 0.0;
+    const rgb = furOpts ? furOpts.rgb : [1, 1, 1];
+    const fiberStrength = furOpts ? furOpts.fiberStrength : 0.0;
+    const fiberScale = furOpts ? furOpts.fiberScale : 160.0;
 
     gl.uniform1f(this.uTintStrength, strength);
     gl.uniform3f(this.uTintColor, rgb[0], rgb[1], rgb[2]);

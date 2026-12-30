@@ -1,19 +1,16 @@
 /**
  * Fuggler-Style Monster Booth - 14 Photorealistic 3D Variants
- * - Unicorn Fuggler (defaultFurOn: true): lavender patchy plush fur, glossy 3D pink spiral horn,
- *   droopy half-closed eyes with pink fuzzy rims, fluffy cat-like ears, wide red gummy mouth with
- *   scattered uneven teeth.
- * - 9 natural-skin funny looks (defaultFurOn: false) + 4 colored plush looks (defaultFurOn: true).
- * - 14 distinct 3D teeth sets rotated across all 14 looks (ZERO duplicates):
- *   unicorn-scattered, rabbit-gap, braces, single-giant, jack-o-lantern, shark-teeth,
- *   double-row, vampire-fangs, baby-teeth, gold-teeth, huge-chompers, snaggletooth,
- *   overbite, missing-front.
- * - Tongue-out detection: lets real tongue show through naturally on all looks, plus
- *   Button Munch extends a photoreal 3D glossy wet pink Fuggler tongue!
+ * Round 5:
+ * - True boxy Fuggler plush head silhouettes (flat/dipped crown, squared top corners,
+ *   ear/horn bumps, straight vertical sides, wide flat square jaw & chunky neck block).
+ * - Each of the 14 looks has its own distinct boxy shape profile.
+ * - 3D boxy bald skull-cap mesh shaded from live forehead skin (for bald looks with Fur OFF)
+ *   + fluffy boxy fur dome (for all Fur ON looks).
+ * - 14 distinct 3D teeth sets rotated across all 14 looks (ZERO duplicates).
  */
 
 export const VARIANTS = [
-  // === NEW: UNICORN FUGGLER (matches reference image) ===
+  // 1. UNICORN FUGGLER: boxy square with center dip + cat-ear corner bumps
   {
     id: "unicorn",
     name: "Unicorn",
@@ -23,13 +20,24 @@ export const VARIANTS = [
     horn: { enabled: true },
     hair: { type: "unicorn-ears", color: "#C694F0", highlight: "#E8CAFF", rootColor: "#9965C9" },
     warp: {
-      skullBulge: 0.30,
-      skullAsymmetry: 0.04,
-      cheekPuff: 0.44,
-      jawWiden: 0.34,
-      chinDrop: 0.08,
-      noseWiden: 0.14,
-      foreheadSquash: 0.12
+      skullBulge: 0.14,
+      skullAsymmetry: 0.02,
+      cheekPuff: 0.22,
+      jawWiden: 0.24,
+      chinDrop: 0.04,
+      noseWiden: 0.12,
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.88,
+        boxWidth: 1.12,
+        boxHeight: 1.04,
+        crownFlat: 0.34,
+        crownDip: 0.16,
+        topCornerLift: 0.36,
+        earBumps: 0.38,
+        jawSquare: 0.46,
+        neckBlock: 0.34
+      }
     },
     fur: { rgb: [0.77, 0.57, 0.96], strength: 0.85, fiberStrength: 0.28, fiberScale: 165.0, patchy: 0.62 },
     eyes: {
@@ -58,7 +66,7 @@ export const VARIANTS = [
     }
   },
 
-  // === 9 NATURAL-SKIN LOOKS (each with a unique teeth set!) ===
+  // 2. BALD RABBIT: tall boxy brick head + 3D boxy bald skull-cap
   {
     id: "bald-buck",
     name: "Bald Rabbit",
@@ -67,15 +75,26 @@ export const VARIANTS = [
     bald: true,
     hair: null,
     warp: {
-      skullBulge: 0.32,
-      skullAsymmetry: 0.08,
-      cheekPuff: 0.36,
-      jawWiden: 0.24,
-      chinDrop: 0.10,
-      noseWiden: 0.16,
-      foreheadSquash: 0.04
+      skullBulge: 0.14,
+      skullAsymmetry: 0.04,
+      cheekPuff: 0.18,
+      jawWiden: 0.20,
+      chinDrop: 0.05,
+      noseWiden: 0.14,
+      foreheadSquash: 0.04,
+      box: {
+        boxStrength: 0.86,
+        boxWidth: 0.98,
+        boxHeight: 1.15,
+        crownFlat: 0.36,
+        crownDip: 0.04,
+        topCornerLift: 0.34,
+        earBumps: 0.0,
+        jawSquare: 0.44,
+        neckBlock: 0.32
+      }
     },
-    fur: { rgb: [0.52, 0.88, 0.22], strength: 0.82, fiberStrength: 0.22, fiberScale: 165.0 },
+    fur: { rgb: [0.52, 0.88, 0.22], strength: 0.82, fiberStrength: 0.24, fiberScale: 165.0 },
     eyes: {
       type: "doll",
       leftScale: 1.24,
@@ -99,6 +118,8 @@ export const VARIANTS = [
       lipBlend: 0.65
     }
   },
+
+  // 3. MOHAWK BRACES: tall narrow rectangle block
   {
     id: "mohawk-braces",
     name: "Mohawk Braces",
@@ -107,13 +128,24 @@ export const VARIANTS = [
     bald: false,
     hair: { type: "mohawk", color: "#1F1A22", highlight: "#FF3B6B", rootColor: "#0F0C12" },
     warp: {
-      skullBulge: 0.28,
-      skullAsymmetry: -0.06,
-      cheekPuff: 0.24,
-      jawWiden: 0.34,
-      chinDrop: 0.10,
-      noseWiden: 0.14,
-      foreheadSquash: -0.04
+      skullBulge: 0.12,
+      skullAsymmetry: -0.03,
+      cheekPuff: 0.14,
+      jawWiden: 0.24,
+      chinDrop: 0.06,
+      noseWiden: 0.12,
+      foreheadSquash: -0.02,
+      box: {
+        boxStrength: 0.84,
+        boxWidth: 0.94,
+        boxHeight: 1.14,
+        crownFlat: 0.30,
+        crownDip: 0.0,
+        topCornerLift: 0.30,
+        earBumps: 0.06,
+        jawSquare: 0.48,
+        neckBlock: 0.34
+      }
     },
     fur: { rgb: [0.22, 0.72, 0.96], strength: 0.82, fiberStrength: 0.24, fiberScale: 160.0 },
     eyes: {
@@ -132,369 +164,491 @@ export const VARIANTS = [
       widthScale: 1.58,
       minOpenRatio: 0.33,
       maxOpenRatio: 0.76,
-      crookedness: 0.12,
+      crookedness: 0.10,
       toothYellowing: 0.14,
-      gumColor: "#C96A7A",
-      lipColor: "#B56A76",
+      gumColor: "#C86878",
+      lipColor: "#BC6C7A",
       lipBlend: 0.62
     }
   },
+
+  // 4. COMB-OVER: wide chunky square
   {
     id: "combover-overbite",
     name: "Comb-Over",
-    badgeColor: "#C49A6C",
+    badgeColor: "#8C6747",
     defaultFurOn: false,
-    bald: true,
-    hair: { type: "comb-over", color: "#4A3628", highlight: "#7A5E48", rootColor: "#261B14" },
+    bald: false,
+    hair: { type: "comb-over", color: "#5C4028", highlight: "#9E7852", rootColor: "#382414" },
     warp: {
-      skullBulge: 0.30,
-      skullAsymmetry: 0.10,
-      cheekPuff: 0.30,
-      jawWiden: 0.28,
-      chinDrop: 0.14,
-      noseWiden: 0.18,
-      foreheadSquash: 0.02
+      skullBulge: 0.14,
+      skullAsymmetry: 0.03,
+      cheekPuff: 0.22,
+      jawWiden: 0.22,
+      chinDrop: 0.04,
+      noseWiden: 0.14,
+      foreheadSquash: 0.06,
+      box: {
+        boxStrength: 0.86,
+        boxWidth: 1.16,
+        boxHeight: 0.98,
+        crownFlat: 0.38,
+        crownDip: 0.0,
+        topCornerLift: 0.32,
+        earBumps: 0.0,
+        jawSquare: 0.44,
+        neckBlock: 0.32
+      }
     },
-    fur: { rgb: [0.95, 0.52, 0.16], strength: 0.80, fiberStrength: 0.22, fiberScale: 165.0 },
+    fur: { rgb: [0.92, 0.72, 0.24], strength: 0.80, fiberStrength: 0.22, fiberScale: 170.0 },
     eyes: {
       type: "doll",
       leftScale: 1.06,
-      rightScale: 1.20,
-      irisColor: "#483022",
-      irisHighlight: "#8E6242",
-      droopLeft: 0.34,
-      droopRight: 0.20,
-      leftGazeBias: { x: 0.05, y: 0.04 },
-      rightGazeBias: { x: -0.06, y: -0.02 }
+      rightScale: 1.22,
+      irisColor: "#2F5878",
+      irisHighlight: "#6DAAD6",
+      droopLeft: 0.38,
+      droopRight: 0.22,
+      leftGazeBias: { x: 0.08, y: 0.04 },
+      rightGazeBias: { x: -0.05, y: 0.02 }
     },
     mouth: {
       layout: "single-giant",
-      widthScale: 1.56,
-      minOpenRatio: 0.36,
-      maxOpenRatio: 0.78,
-      crookedness: 0.10,
-      toothYellowing: 0.22,
-      gumColor: "#C66474",
-      lipColor: "#B46472",
-      lipBlend: 0.64
+      widthScale: 1.54,
+      minOpenRatio: 0.34,
+      maxOpenRatio: 0.76,
+      crookedness: 0.14,
+      toothYellowing: 0.24,
+      gumColor: "#C06072",
+      lipColor: "#B66474",
+      lipBlend: 0.65
     }
   },
+
+  // 5. CLOWN ROTTEN: wide squat cushion block
   {
     id: "clown-missing",
     name: "Clown Rotten",
-    badgeColor: "#FF5E3A",
+    badgeColor: "#FF6B35",
     defaultFurOn: false,
-    bald: true,
-    hair: { type: "clown-fringe", color: "#E6392E", highlight: "#FF7849", rootColor: "#9E1B16" },
+    bald: false,
+    hair: { type: "clown-fringe", color: "#E6401E", highlight: "#FF8C42", rootColor: "#9E220C" },
     warp: {
-      skullBulge: 0.36,
-      skullAsymmetry: -0.08,
-      cheekPuff: 0.42,
-      jawWiden: 0.26,
-      chinDrop: 0.08,
-      noseWiden: 0.24,
-      foreheadSquash: 0.08
+      skullBulge: 0.12,
+      skullAsymmetry: 0.02,
+      cheekPuff: 0.24,
+      jawWiden: 0.24,
+      chinDrop: 0.04,
+      noseWiden: 0.18,
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.86,
+        boxWidth: 1.20,
+        boxHeight: 0.92,
+        crownFlat: 0.32,
+        crownDip: 0.06,
+        topCornerLift: 0.30,
+        earBumps: 0.10,
+        jawSquare: 0.48,
+        neckBlock: 0.36
+      }
     },
-    fur: { rgb: [0.96, 0.64, 0.76], strength: 0.80, fiberStrength: 0.20, fiberScale: 180.0 },
+    fur: { rgb: [0.96, 0.44, 0.18], strength: 0.82, fiberStrength: 0.26, fiberScale: 155.0 },
     eyes: {
       type: "doll",
-      leftScale: 1.16,
-      rightScale: 1.22,
-      irisColor: "#2C5E8A",
-      irisHighlight: "#6BA8D9",
-      droopLeft: 0.24,
-      droopRight: 0.28,
-      leftGazeBias: { x: -0.08, y: 0.04 },
-      rightGazeBias: { x: 0.09, y: -0.04 }
+      leftScale: 1.20,
+      rightScale: 1.20,
+      irisColor: "#1D4E7A",
+      irisHighlight: "#5CA8E6",
+      droopLeft: 0.14,
+      droopRight: 0.16,
+      leftGazeBias: { x: -0.07, y: -0.02 },
+      rightGazeBias: { x: 0.07, y: 0.02 }
     },
     mouth: {
       layout: "jack-o-lantern",
-      widthScale: 1.60,
+      widthScale: 1.62,
       minOpenRatio: 0.36,
       maxOpenRatio: 0.80,
       crookedness: 0.32,
-      toothYellowing: 0.52,
-      gumColor: "#A84A58",
-      lipColor: "#A85664",
-      lipBlend: 0.64
+      toothYellowing: 0.42,
+      gumColor: "#963E4A",
+      lipColor: "#A8525E",
+      lipBlend: 0.68
     }
   },
+
+  // 6. ROOSTER SHARK: tall squared rectangle with crisp top corners
   {
     id: "rooster-snaggle",
     name: "Rooster Shark",
-    badgeColor: "#FF8C1A",
+    badgeColor: "#E63946",
     defaultFurOn: false,
     bald: false,
-    hair: { type: "rooster-crest", color: "#FF5E1A", highlight: "#FFD43B", rootColor: "#8C1D0B" },
+    hair: { type: "rooster-crest", color: "#D92638", highlight: "#FF6B5C", rootColor: "#8A1120" },
     warp: {
-      skullBulge: 0.26,
-      skullAsymmetry: 0.06,
-      cheekPuff: 0.26,
-      jawWiden: 0.36,
-      chinDrop: 0.12,
-      noseWiden: 0.16,
-      foreheadSquash: -0.02
+      skullBulge: 0.12,
+      skullAsymmetry: -0.03,
+      cheekPuff: 0.16,
+      jawWiden: 0.24,
+      chinDrop: 0.06,
+      noseWiden: 0.14,
+      foreheadSquash: 0.02,
+      box: {
+        boxStrength: 0.85,
+        boxWidth: 0.98,
+        boxHeight: 1.14,
+        crownFlat: 0.32,
+        crownDip: 0.04,
+        topCornerLift: 0.34,
+        earBumps: 0.12,
+        jawSquare: 0.46,
+        neckBlock: 0.34
+      }
     },
-    fur: { rgb: [0.94, 0.48, 0.16], strength: 0.82, fiberStrength: 0.24, fiberScale: 160.0 },
+    fur: { rgb: [0.88, 0.32, 0.38], strength: 0.80, fiberStrength: 0.24, fiberScale: 165.0 },
     eyes: {
       type: "doll",
-      leftScale: 1.00,
-      rightScale: 1.26,
-      irisColor: "#63401F",
-      irisHighlight: "#C98D40",
-      droopLeft: 0.36,
-      droopRight: 0.16,
-      leftGazeBias: { x: 0.08, y: -0.02 },
-      rightGazeBias: { x: -0.08, y: 0.04 }
+      leftScale: 1.12,
+      rightScale: 1.24,
+      irisColor: "#7A4A12",
+      irisHighlight: "#E09A2E",
+      droopLeft: 0.32,
+      droopRight: 0.18,
+      leftGazeBias: { x: 0.06, y: 0.02 },
+      rightGazeBias: { x: -0.08, y: -0.02 }
     },
     mouth: {
       layout: "shark-teeth",
       widthScale: 1.62,
       minOpenRatio: 0.36,
-      maxOpenRatio: 0.80,
-      crookedness: 0.14,
-      toothYellowing: 0.10,
-      gumColor: "#B03248",
-      lipColor: "#B25866",
-      lipBlend: 0.64
+      maxOpenRatio: 0.82,
+      crookedness: 0.18,
+      toothYellowing: 0.14,
+      gumColor: "#B64A5C",
+      lipColor: "#B25868",
+      lipBlend: 0.66
     }
   },
+
+  // 7. PIGTAIL DOUBLE: wide boxy rectangle
   {
     id: "pigtails-chompers",
     name: "Pigtail Double",
-    badgeColor: "#FF66B2",
+    badgeColor: "#FF70A6",
     defaultFurOn: false,
     bald: false,
-    hair: { type: "pigtails", color: "#5C3A21", highlight: "#9E6B43", rootColor: "#301D10", tieColor: "#FF4DA6" },
+    hair: { type: "pigtails", color: "#4A2E1B", highlight: "#8B5E3C", rootColor: "#2B180C", tieColor: "#FF4D8D" },
     warp: {
-      skullBulge: 0.26,
-      skullAsymmetry: 0.04,
-      cheekPuff: 0.40,
-      jawWiden: 0.28,
-      chinDrop: 0.08,
-      noseWiden: 0.14,
-      foreheadSquash: 0.06
+      skullBulge: 0.14,
+      skullAsymmetry: 0.02,
+      cheekPuff: 0.22,
+      jawWiden: 0.20,
+      chinDrop: 0.04,
+      noseWiden: 0.12,
+      foreheadSquash: 0.06,
+      box: {
+        boxStrength: 0.84,
+        boxWidth: 1.14,
+        boxHeight: 1.00,
+        crownFlat: 0.34,
+        crownDip: 0.04,
+        topCornerLift: 0.32,
+        earBumps: 0.08,
+        jawSquare: 0.42,
+        neckBlock: 0.30
+      }
     },
-    fur: { rgb: [0.96, 0.64, 0.76], strength: 0.80, fiberStrength: 0.20, fiberScale: 185.0 },
+    fur: { rgb: [0.96, 0.56, 0.78], strength: 0.80, fiberStrength: 0.22, fiberScale: 175.0 },
     eyes: {
       type: "doll",
       leftScale: 1.22,
       rightScale: 1.18,
-      irisColor: "#4A2E1B",
-      irisHighlight: "#9E6A40",
-      droopLeft: 0.20,
-      droopRight: 0.22,
-      leftGazeBias: { x: -0.04, y: 0.02 },
-      rightGazeBias: { x: 0.04, y: 0.02 }
+      irisColor: "#4E2B6E",
+      irisHighlight: "#A86EE6",
+      droopLeft: 0.22,
+      droopRight: 0.26,
+      leftGazeBias: { x: -0.05, y: 0.03 },
+      rightGazeBias: { x: 0.05, y: 0.03 }
     },
     mouth: {
       layout: "double-row",
-      widthScale: 1.62,
+      widthScale: 1.60,
       minOpenRatio: 0.36,
       maxOpenRatio: 0.80,
-      crookedness: 0.16,
-      toothYellowing: 0.18,
-      gumColor: "#C45E70",
-      lipColor: "#B86674",
-      lipBlend: 0.65
+      crookedness: 0.20,
+      toothYellowing: 0.22,
+      gumColor: "#BC5466",
+      lipColor: "#B45E6E",
+      lipBlend: 0.68
     }
   },
+
+  // 8. SPIKY FANG: classic square Fuggler block with corner ear bumps
   {
     id: "spiky-gap",
     name: "Spiky Fang",
-    badgeColor: "#38B6FF",
+    badgeColor: "#3A86FF",
     defaultFurOn: false,
     bald: false,
-    hair: { type: "spiky-tuft", color: "#1A75FF", highlight: "#66D9FF", rootColor: "#0D3B8C" },
+    hair: { type: "spiky-tuft", color: "#1A2238", highlight: "#3A86FF", rootColor: "#0D1321" },
     warp: {
-      skullBulge: 0.32,
-      skullAsymmetry: -0.06,
-      cheekPuff: 0.28,
-      jawWiden: 0.32,
-      chinDrop: 0.10,
-      noseWiden: 0.16,
-      foreheadSquash: 0.04
+      skullBulge: 0.14,
+      skullAsymmetry: 0.03,
+      cheekPuff: 0.20,
+      jawWiden: 0.22,
+      chinDrop: 0.05,
+      noseWiden: 0.14,
+      foreheadSquash: 0.04,
+      box: {
+        boxStrength: 0.86,
+        boxWidth: 1.06,
+        boxHeight: 1.06,
+        crownFlat: 0.30,
+        crownDip: 0.10,
+        topCornerLift: 0.34,
+        earBumps: 0.20,
+        jawSquare: 0.44,
+        neckBlock: 0.32
+      }
     },
-    fur: { rgb: [0.24, 0.76, 0.94], strength: 0.82, fiberStrength: 0.24, fiberScale: 165.0 },
+    fur: { rgb: [0.28, 0.54, 0.96], strength: 0.82, fiberStrength: 0.24, fiberScale: 165.0 },
     eyes: {
-      type: "buttons",
-      leftScale: 1.06,
-      rightScale: 1.20,
-      leftButton: { color: "#8C5B32", rimColor: "#4A2B12", threadColor: "#261508" },
-      rightButton: { color: "#68C454", rimColor: "#2C6B22", threadColor: "#14380F" }
+      type: "doll",
+      leftScale: 1.16,
+      rightScale: 1.06,
+      irisColor: "#1E6B52",
+      irisHighlight: "#52C9A0",
+      droopLeft: 0.20,
+      droopRight: 0.30,
+      leftGazeBias: { x: -0.08, y: 0.01 },
+      rightGazeBias: { x: 0.08, y: 0.04 }
     },
     mouth: {
       layout: "vampire-fangs",
-      widthScale: 1.56,
-      minOpenRatio: 0.35,
+      widthScale: 1.58,
+      minOpenRatio: 0.34,
       maxOpenRatio: 0.78,
       crookedness: 0.12,
-      toothYellowing: 0.10,
-      gumColor: "#BA4458",
-      lipColor: "#B25E6C",
-      lipBlend: 0.64
+      toothYellowing: 0.12,
+      gumColor: "#B84C5E",
+      lipColor: "#AE5868",
+      lipBlend: 0.66
     }
   },
+
+  // 9. BOWL BABY: squat wide square
   {
     id: "bowlcut-baby",
     name: "Bowl Baby",
-    badgeColor: "#8D6E63",
+    badgeColor: "#A67C52",
     defaultFurOn: false,
     bald: false,
-    hair: { type: "bowl-cut", color: "#4E3524", highlight: "#8C6244", rootColor: "#2B1B12" },
+    hair: { type: "bowl-cut", color: "#5A3D24", highlight: "#9E744C", rootColor: "#332011" },
     warp: {
-      skullBulge: 0.24,
-      skullAsymmetry: 0.04,
-      cheekPuff: 0.42,
-      jawWiden: 0.24,
-      chinDrop: 0.06,
+      skullBulge: 0.14,
+      skullAsymmetry: -0.02,
+      cheekPuff: 0.24,
+      jawWiden: 0.20,
+      chinDrop: 0.04,
       noseWiden: 0.14,
-      foreheadSquash: 0.10
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.85,
+        boxWidth: 1.18,
+        boxHeight: 0.94,
+        crownFlat: 0.36,
+        crownDip: 0.0,
+        topCornerLift: 0.30,
+        earBumps: 0.0,
+        jawSquare: 0.46,
+        neckBlock: 0.34
+      }
     },
-    fur: { rgb: [0.64, 0.46, 0.30], strength: 0.80, fiberStrength: 0.24, fiberScale: 170.0 },
-    eyes: {
-      type: "glasses-doll",
-      leftScale: 1.04,
-      rightScale: 1.00,
-      irisColor: "#483022",
-      irisHighlight: "#8E6242",
-      droopLeft: 0.36,
-      droopRight: 0.40,
-      leftGazeBias: { x: 0.04, y: 0.05 },
-      rightGazeBias: { x: -0.04, y: 0.05 },
-      glassesColor: "#1B191E"
-    },
-    mouth: {
-      layout: "baby-teeth",
-      widthScale: 1.52,
-      minOpenRatio: 0.34,
-      maxOpenRatio: 0.76,
-      crookedness: 0.22,
-      toothYellowing: 0.16,
-      gumColor: "#CF687E",
-      lipColor: "#BE6B7B",
-      lipBlend: 0.64
-    }
-  },
-  {
-    id: "bald-chompers",
-    name: "Bald Gold",
-    badgeColor: "#F5C242",
-    defaultFurOn: false,
-    bald: true,
-    hair: null,
-    warp: {
-      skullBulge: 0.34,
-      skullAsymmetry: 0.06,
-      cheekPuff: 0.34,
-      jawWiden: 0.32,
-      chinDrop: 0.10,
-      noseWiden: 0.18,
-      foreheadSquash: 0.06
-    },
-    fur: { rgb: [0.58, 0.38, 0.92], strength: 0.82, fiberStrength: 0.24, fiberScale: 160.0 },
+    fur: { rgb: [0.64, 0.46, 0.92], strength: 0.80, fiberStrength: 0.22, fiberScale: 170.0 },
     eyes: {
       type: "doll",
       leftScale: 1.24,
-      rightScale: 1.10,
-      irisColor: "#2C5E8A",
-      irisHighlight: "#6BA8D9",
-      droopLeft: 0.22,
-      droopRight: 0.30,
-      leftGazeBias: { x: -0.06, y: 0.03 },
-      rightGazeBias: { x: 0.08, y: -0.02 }
+      rightScale: 1.24,
+      irisColor: "#3D2B1F",
+      irisHighlight: "#8E684A",
+      droopLeft: 0.28,
+      droopRight: 0.32,
+      leftGazeBias: { x: 0.04, y: 0.05 },
+      rightGazeBias: { x: -0.04, y: 0.05 }
     },
     mouth: {
-      layout: "gold-teeth",
-      widthScale: 1.58,
-      minOpenRatio: 0.35,
-      maxOpenRatio: 0.78,
-      crookedness: 0.10,
-      toothYellowing: 0.14,
-      gumColor: "#C46272",
-      lipColor: "#B66472",
+      layout: "baby-teeth",
+      widthScale: 1.54,
+      minOpenRatio: 0.34,
+      maxOpenRatio: 0.76,
+      crookedness: 0.22,
+      toothYellowing: 0.18,
+      gumColor: "#D26E84",
+      lipColor: "#C87286",
       lipBlend: 0.64
     }
   },
 
-  // === 4 EXISTING COLORED PLUSH LOOKS (defaultFurOn: true, toggleable to natural skin!) ===
+  // 10. BALD GOLD: wide bold square-jawed brick + 3D boxy bald skull-cap
   {
-    id: "lime-slime",
-    name: "Lime Slime",
-    badgeColor: "#7CE83A",
-    defaultFurOn: true,
-    bald: false,
+    id: "bald-chompers",
+    name: "Bald Gold",
+    badgeColor: "#E8B931",
+    defaultFurOn: false,
+    bald: true,
     hair: null,
     warp: {
-      skullBulge: 0.32,
-      skullAsymmetry: 0.07,
-      cheekPuff: 0.34,
-      jawWiden: 0.30,
-      chinDrop: 0.10,
-      noseWiden: 0.16,
-      foreheadSquash: 0.08
+      skullBulge: 0.14,
+      skullAsymmetry: 0.03,
+      cheekPuff: 0.20,
+      jawWiden: 0.26,
+      chinDrop: 0.05,
+      noseWiden: 0.14,
+      foreheadSquash: 0.06,
+      box: {
+        boxStrength: 0.88,
+        boxWidth: 1.12,
+        boxHeight: 1.04,
+        crownFlat: 0.40,
+        crownDip: 0.04,
+        topCornerLift: 0.34,
+        earBumps: 0.0,
+        jawSquare: 0.50,
+        neckBlock: 0.36
+      }
     },
-    fur: { rgb: [0.52, 0.88, 0.22], strength: 0.85, fiberStrength: 0.24, fiberScale: 165.0 },
+    fur: { rgb: [0.22, 0.82, 0.68], strength: 0.82, fiberStrength: 0.24, fiberScale: 165.0 },
     eyes: {
       type: "doll",
       leftScale: 1.24,
-      rightScale: 0.96,
-      irisColor: "#63401F",
-      irisHighlight: "#C98D40",
+      rightScale: 1.08,
+      irisColor: "#1F4F82",
+      irisHighlight: "#5CA4E8",
+      droopLeft: 0.34,
+      droopRight: 0.44,
+      leftGazeBias: { x: -0.04, y: 0.04 },
+      rightGazeBias: { x: 0.06, y: 0.02 }
+    },
+    mouth: {
+      layout: "gold-teeth",
+      widthScale: 1.62,
+      minOpenRatio: 0.35,
+      maxOpenRatio: 0.80,
+      crookedness: 0.14,
+      toothYellowing: 0.18,
+      gumColor: "#BA5466",
+      lipColor: "#B25A6A",
+      lipBlend: 0.68
+    }
+  },
+
+  // 11. LIME SLIME: wide squat plush square (green Baby Fugg reference)
+  {
+    id: "lime-slime",
+    name: "Lime Slime",
+    badgeColor: "#78DC28",
+    defaultFurOn: true,
+    bald: false,
+    hair: { type: "spiky-tuft", color: "#D6F230", highlight: "#F8FF78", rootColor: "#6CB018" },
+    warp: {
+      skullBulge: 0.14,
+      skullAsymmetry: 0.03,
+      cheekPuff: 0.24,
+      jawWiden: 0.22,
+      chinDrop: 0.04,
+      noseWiden: 0.14,
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.88,
+        boxWidth: 1.22,
+        boxHeight: 0.94,
+        crownFlat: 0.30,
+        crownDip: 0.06,
+        topCornerLift: 0.32,
+        earBumps: 0.14,
+        jawSquare: 0.48,
+        neckBlock: 0.38
+      }
+    },
+    fur: { rgb: [0.54, 0.90, 0.18], strength: 0.84, fiberStrength: 0.26, fiberScale: 165.0 },
+    eyes: {
+      type: "doll",
+      leftScale: 1.22,
+      rightScale: 1.02,
+      irisColor: "#14578A",
+      irisHighlight: "#4BC0FF",
       droopLeft: 0.22,
-      droopRight: 0.38,
-      leftGazeBias: { x: -0.09, y: 0.03 },
+      droopRight: 0.34,
+      leftGazeBias: { x: -0.08, y: 0.02 },
       rightGazeBias: { x: 0.10, y: -0.04 }
     },
     mouth: {
       layout: "huge-chompers",
       widthScale: 1.58,
-      minOpenRatio: 0.34,
-      maxOpenRatio: 0.76,
-      crookedness: 0.16,
-      toothYellowing: 0.24,
-      gumColor: "#C46272",
-      lipColor: "#BD6574",
+      minOpenRatio: 0.35,
+      maxOpenRatio: 0.78,
+      crookedness: 0.20,
+      toothYellowing: 0.22,
+      gumColor: "#D65A76",
+      lipColor: "#D45E7A",
       lipBlend: 0.66
     }
   },
+
+  // 12. BUTTON TONGUE: tall boxy rectangle with deep center dip & tall corner ear-bumps (Orange Button Munch reference!)
   {
     id: "button-munch",
     name: "Button Tongue",
-    badgeColor: "#F57E25",
+    badgeColor: "#F07A22",
     defaultFurOn: true,
     bald: false,
     hair: null,
     warp: {
-      skullBulge: 0.28,
-      skullAsymmetry: -0.05,
-      cheekPuff: 0.28,
-      jawWiden: 0.36,
-      chinDrop: 0.12,
-      noseWiden: 0.16,
-      foreheadSquash: 0.04
+      skullBulge: 0.12,
+      skullAsymmetry: -0.02,
+      cheekPuff: 0.16,
+      jawWiden: 0.24,
+      chinDrop: 0.04,
+      noseWiden: 0.12,
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.92,
+        boxWidth: 1.04,
+        boxHeight: 1.14,
+        crownFlat: 0.34,
+        crownDip: 0.24,
+        topCornerLift: 0.42,
+        earBumps: 0.46,
+        jawSquare: 0.46,
+        neckBlock: 0.38
+      }
     },
-    fur: { rgb: [0.95, 0.48, 0.16], strength: 0.84, fiberStrength: 0.24, fiberScale: 155.0 },
+    fur: { rgb: [0.95, 0.48, 0.14], strength: 0.86, fiberStrength: 0.28, fiberScale: 155.0 },
     eyes: {
       type: "buttons",
-      leftScale: 1.04,
-      rightScale: 1.18,
-      leftButton: { color: "#8C5B32", rimColor: "#4A2B12", threadColor: "#261508" },
-      rightButton: { color: "#68C454", rimColor: "#2C6B22", threadColor: "#14380F" }
+      leftScale: 1.18,
+      rightScale: 0.98,
+      leftButton: { color: "#8AD438", rimColor: "#5E9C20", threadColor: "#2D3C1E" },
+      rightButton: { color: "#B87A42", rimColor: "#7E4E24", threadColor: "#3D2410" },
+      droopLeft: 0.0,
+      droopRight: 0.0
     },
     mouth: {
       layout: "snaggletooth",
       fugglerTongue: true,
       widthScale: 1.58,
-      minOpenRatio: 0.35,
+      minOpenRatio: 0.34,
       maxOpenRatio: 0.78,
-      crookedness: 0.26,
+      crookedness: 0.24,
       toothYellowing: 0.26,
-      gumColor: "#BA586A",
-      lipColor: "#B55D6D",
-      lipBlend: 0.64
+      gumColor: "#B84C5C",
+      lipColor: "#C85A56",
+      lipBlend: 0.68
     }
   },
+
+  // 13. PINK SPECS: wide horizontal cushion rectangle (Pink Fugg Stars reference)
   {
     id: "pink-specs",
     name: "Pink Specs",
@@ -503,15 +657,26 @@ export const VARIANTS = [
     bald: false,
     hair: { type: "spiky-tuft", color: "#F06B22", highlight: "#FFA84D", rootColor: "#B03B0C" },
     warp: {
-      skullBulge: 0.24,
-      skullAsymmetry: 0.04,
-      cheekPuff: 0.40,
-      jawWiden: 0.24,
-      chinDrop: 0.06,
-      noseWiden: 0.12,
-      foreheadSquash: 0.10
+      skullBulge: 0.12,
+      skullAsymmetry: 0.02,
+      cheekPuff: 0.22,
+      jawWiden: 0.22,
+      chinDrop: 0.04,
+      noseWiden: 0.10,
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.88,
+        boxWidth: 1.24,
+        boxHeight: 0.90,
+        crownFlat: 0.38,
+        crownDip: 0.02,
+        topCornerLift: 0.32,
+        earBumps: 0.0,
+        jawSquare: 0.46,
+        neckBlock: 0.36
+      }
     },
-    fur: { rgb: [0.96, 0.64, 0.76], strength: 0.80, fiberStrength: 0.18, fiberScale: 190.0 },
+    fur: { rgb: [0.96, 0.64, 0.76], strength: 0.82, fiberStrength: 0.20, fiberScale: 185.0 },
     eyes: {
       type: "glasses-doll",
       leftScale: 1.04,
@@ -536,6 +701,8 @@ export const VARIANTS = [
       lipBlend: 0.64
     }
   },
+
+  // 14. BABY GAPPY: chunky plush square with cat-ear corner bumps (Wide Eye Munch reference)
   {
     id: "baby-gappy",
     name: "Baby Gappy",
@@ -544,15 +711,26 @@ export const VARIANTS = [
     bald: false,
     hair: null,
     warp: {
-      skullBulge: 0.34,
-      skullAsymmetry: 0.05,
-      cheekPuff: 0.44,
-      jawWiden: 0.30,
-      chinDrop: 0.12,
-      noseWiden: 0.18,
-      foreheadSquash: 0.14
+      skullBulge: 0.14,
+      skullAsymmetry: 0.03,
+      cheekPuff: 0.22,
+      jawWiden: 0.24,
+      chinDrop: 0.05,
+      noseWiden: 0.14,
+      foreheadSquash: 0.08,
+      box: {
+        boxStrength: 0.90,
+        boxWidth: 1.10,
+        boxHeight: 1.06,
+        crownFlat: 0.32,
+        crownDip: 0.14,
+        topCornerLift: 0.38,
+        earBumps: 0.36,
+        jawSquare: 0.48,
+        neckBlock: 0.38
+      }
     },
-    fur: { rgb: [0.58, 0.38, 0.92], strength: 0.84, fiberStrength: 0.25, fiberScale: 160.0 },
+    fur: { rgb: [0.58, 0.38, 0.92], strength: 0.85, fiberStrength: 0.26, fiberScale: 160.0 },
     eyes: {
       type: "doll",
       leftScale: 1.18,

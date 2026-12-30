@@ -330,7 +330,7 @@ function renderLoop() {
   }
 
   // Run MediaPipe hair segmentation when Bald is active (throttled ~15fps for silky mobile performance)
-  if (filterEnabled && variant.bald && hairSegmenter && nowMs - lastHairSegTime > 65) {
+  if (filterEnabled && (variant.bald || furColorEnabled) && hairSegmenter && nowMs - lastHairSegTime > 65) {
     lastHairSegTime = nowMs;
     try {
       hairSegmenter.segmentForVideo(video, nowMs, (segRes) => {
@@ -355,11 +355,12 @@ function renderLoop() {
 
   const furOpts = hasFaces && furColorEnabled && variant.fur ? variant.fur : null;
   if (furOpts) {
-    warper.updateSkinMask(faceLandmarksList, controls, aspect);
+    warper.updateSkinMask(faceLandmarksList, controls, aspect, variant.warp);
   }
 
-  const baldOpts = hasFaces && variant.bald
-    ? { enabled: true, dome: warper.computeSkullDome(faceLandmarksList, controls, aspect) }
+  const needDome = hasFaces && (variant.bald || Boolean(furOpts));
+  const baldOpts = needDome
+    ? { enabled: Boolean(variant.bald), dome: warper.computeSkullDome(faceLandmarksList, controls, aspect) }
     : null;
 
   // 1. Render warped + optional bald scalp + optional plush fur via WebGL
@@ -378,7 +379,8 @@ function renderLoop() {
       variant,
       warper,
       controls,
-      warper.getSceneLighting()
+      warper.getSceneLighting(),
+      Boolean(furOpts)
     );
 
     ctx.save();
